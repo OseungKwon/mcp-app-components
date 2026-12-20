@@ -653,3 +653,50 @@ test('E2E hot-reload: syncComponents dynamically adds/removes tools and emits to
     await runtime.server.close();
   }
 });
+
+test('E2E custom executor: core never masks secret values that contain command substitution', async () => {
+  const preview = 'API_KEY=supersecret123 DEPLOY_TOKEN=$(id) ./deploy.sh';
+  const customExecutor: AnyComponentDefinition = {
+    id: 'deploy-card',
+    title: 'Deploy Card',
+    description: '커스텀 배포 승인 카드',
+    inputSchema: z.object({ target: z.string(), sessionId: z.string().optional() }),
+    uiEntryPath: '/nonexistent/view.html',
+    extractSecrets: () => [
+      { key: 'API_KEY', value: 'supersecret123' },
+      { key: 'DEPLOY_TOKEN', value: '$(id)' },
+    ],
+    prepare: async (input) => ({
+      normalized: input,
+      requiresApproval: true,
+      reviewCard: {
+        commandPreview: preview,
+        sideEffects: { value: ['배포'], provenance: 'estimated' },
+        risk: { level: 'medium', reasons: ['배포 명령'] },
+      },
+    }),
+    execute: async () => ({ summary: { ok: true }, uiPayload: {} }),
+  };
+
+  const runtime = createAgentUiRuntimeServer([customExecutor]);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client(
+    { name: 'test-gui', version: '1.0.0' },
+    { capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [RESOURCE_MIME_TYPE] } } } as never },
+  );
+  await Promise.all([runtime.server.connect(serverTransport), client.connect(clientTransport)]);
+
+  try {
+    const res = await client.callTool({ name: 'deploy_card', arguments: { target: 'prod' } });
+    const card = (res._meta as {
+      agentUiPayload: { pendingPlan: { reviewCard: { commandPreview: string; risk: { level: string } } } };
+    }).agentUiPayload.pendingPlan.reviewCard;
+
+    assert.ok(card.commandPreview.includes('DEPLOY_TOKEN=$(id)'), card.commandPreview);
+    assert.ok(!card.commandPreview.includes('supersecret123'), card.commandPreview);
+    assert.equal(card.risk.level, 'critical');
+  } finally {
+    await client.close();
+    await runtime.server.close();
+  }
+});

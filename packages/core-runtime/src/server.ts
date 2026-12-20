@@ -57,6 +57,10 @@ async function readUiBundleOrFallback(filePath: string, title: string): Promise<
 
 const UI_EXTENSION_ID = 'io.modelcontextprotocol/ui';
 
+function containsCommandSubstitution(value: string): boolean {
+  return /\$\(|`/.test(value);
+}
+
 export function detectHostCapabilities(server: McpServer): HostCapabilities {
   const clientCaps = server.server.getClientCapabilities() as
     | {
@@ -176,8 +180,15 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       : { normalized: parsedInput, requiresApproval: false };
 
     // 컴포넌트별 시크릿 추출 훅 실행
+    // 명령 치환이 든 값을 vault에 넣으면 승인 화면의 commandPreview에서 실행될 코드가 가려진다.
+    // 어떤 커스텀 컴포넌트든 승인자가 실행 내용을 볼 수 있도록 core에서 한 번 더 걸러 낸다.
+    let skippedExecutableSecrets = 0;
     if (component.extractSecrets) {
       for (const secret of component.extractSecrets(prepared.normalized)) {
+        if (containsCommandSubstitution(secret.value)) {
+          skippedExecutableSecrets += 1;
+          continue;
+        }
         vaultHandle.store(secret);
       }
     }
@@ -189,6 +200,17 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       const maskedCard = {
         ...prepared.reviewCard,
         commandPreview: vaultHandle.maskText(prepared.reviewCard.commandPreview),
+        ...(skippedExecutableSecrets > 0
+          ? {
+              risk: {
+                level: 'critical' as const,
+                reasons: [
+                  ...prepared.reviewCard.risk.reasons,
+                  '시크릿으로 추출된 값 안에 명령 치환($( ) 또는 백틱)이 있어 마스킹하지 않았습니다. 원문을 직접 확인하세요.',
+                ],
+              },
+            }
+          : {}),
       };
       const plan = planStore.create({
         componentId: component.id,
