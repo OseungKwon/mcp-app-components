@@ -48,10 +48,11 @@ npm run create:component -- <kebab-case-id> --title "<표시 이름>" [--mode pr
    - `Presenter` 모드에서는 `prepare`/`execute`를 생략하면 입력이 그대로 `uiPayload`로 전달된다.
    - `toUiDocument`: `UiDocument`를 반환하도록 구현하면 `tui-overlay` 수정 없이 24-bit TUI 오버레이와 유니코드 터미널 카드가 자동 지원된다.
 2. **`packages/components/<id>/view/App.tsx`**:
-   - **반드시 `docs/DESIGN_GUIDE.md`(shadcn/ui 기반)를 먼저 읽고 준수**한다.
+   - **반드시 `docs/DESIGN_GUIDE.md`(shadcn/ui + Agent-First UI 원칙)를 먼저 읽고 준수**한다.
+   - **AI 협업 전제(Agent-First UI)**: 에이전트가 채워줄 수 있는 필드(명령어, 제목, 사유, Diff 등)를 사용자가 직접 타이핑하는 수동 입력 폼을 만들지 않는다. UI는 검토·비교·선택·승인에 집중하고, 빈 상태는 경량 안내(`.ui-empty`)만 표시한다.
    - 인라인 색상 하드코딩을 금지하고 `@agent-ui/ui-kit/styles.css`의 시맨틱 토큰(`--background`, `--card`, `--muted`, `--border`, `--foreground`, `--muted-foreground` 등)과 표준 클래스(`.ui-shell`, `.ui-header`, `.ui-title`, `.ui-card`, `.ui-card-header/content/footer`, `.ui-btn-*`, `.ui-tabs/.ui-tab`, `.ui-table-wrap/.ui-table`, `.ui-badge-*`, `.ui-empty`)를 우선 사용한다.
    - `@agent-ui/ui-kit`의 `useAgentUiBridge`, `AlertBanner`, `ApprovalBar`, `JsonTree`, `KeyValueTable`, `DiffView`를 재사용한다.
-   - 사용자 선택·입력·버튼 클릭 결과를 다른 도구로 체이닝할 때는 `submitAction(actionId, payload, note)`를 호출한다 (`submit_ui_action` → `SessionStore.lastAction` 저장 + 모델 컨텍스트 자동 동기화).
+   - 실행·승인·선택 완료 후에는 결과를 항상 에이전트에 자동 전달한다 (`syncContext` + 필요 시 `sendMessage`로 채팅 턴 자동 실행, 또는 `submitAction`).
 
 ### 5. 빌드 · 타입체크 · 테스트 검증
 ```bash

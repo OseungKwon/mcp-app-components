@@ -26,6 +26,7 @@ export interface TransportClient<TSummary = unknown, TUiPayload = unknown> {
     note?: string,
   ): Promise<AgentUiEnvelope<TSummary, TUiPayload>>;
   syncContext(text: string): Promise<void>;
+  sendMessage(text: string): Promise<boolean>;
 }
 
 /**
@@ -209,6 +210,26 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
             setSyncedMessage('모델 컨텍스트 동기화됨');
           }
         }
+      },
+      async sendMessage(text) {
+        if (mode === 'mcp-apps' && mcpApp) {
+          const hostCaps = mcpApp.getHostCapabilities();
+          if (hostCaps?.message) {
+            try {
+              const res = await mcpApp.sendMessage({
+                role: 'user',
+                content: [{ type: 'text', text }],
+              });
+              if (!res.isError) {
+                setSyncedMessage('에이전트에 결과 전송됨');
+                return true;
+              }
+            } catch {
+              // 호스트가 메시지 전송을 거부하거나 미지원 시 컨텍스트 동기화로 폴백
+            }
+          }
+        }
+        return false;
       },
     };
   }, [mode, mcpApp, componentId, data?.sessionId]);

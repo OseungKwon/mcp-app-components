@@ -9,40 +9,6 @@ import type { CommandRiskLevel, CommandSummary, CommandUiPayload } from '../sche
 
 type OutputTab = 'stdout' | 'stderr' | 'details';
 
-interface SamplePreset {
-  label: string;
-  title: string;
-  command: string;
-  reason: string;
-  diff?: string;
-  dryRun: boolean;
-}
-
-const SAMPLE_PRESETS: SamplePreset[] = [
-  {
-    label: 'kubectl restart',
-    title: '프로덕션 API 롤링 재시작',
-    command: 'kubectl rollout restart deployment/api -n production',
-    reason: '신규 환경변수 적용을 위한 무중단 롤링 재시작',
-    diff: '@@ deployment/api (production) @@\n- LOG_LEVEL=debug\n+ LOG_LEVEL=info',
-    dryRun: true,
-  },
-  {
-    label: 'git force push',
-    title: '피처 브랜치 리베이스 푸시',
-    command: 'git push --force-with-lease origin feat/command-reviewer',
-    reason: '리베이스된 커밋 히스토리를 안전하게 원격 피처 브랜치에 반영',
-    dryRun: true,
-  },
-  {
-    label: 'docker prune',
-    title: '미사용 Docker 리소스 정리',
-    command: 'docker system prune -af --volumes',
-    reason: 'CI 러너 디스크 용량 확보를 위한 미사용 이미지·볼륨 정리',
-    dryRun: true,
-  },
-];
-
 function riskBadgeClass(level: CommandRiskLevel): string {
   if (level === 'critical' || level === 'high') return 'ui-badge ui-badge-destructive';
   if (level === 'medium') return 'ui-badge ui-badge-warning';
@@ -68,6 +34,28 @@ function CopyTextButton({ text, label = '복사' }: { text: string; label?: stri
   );
 }
 
+function buildExecutionSyncText(result: CommandUiPayload): string {
+  const lines = [
+    `[Command Reviewer 실행 결과] ${result.title}`,
+    `- 명령어: ${result.command}`,
+    `- 작업 디렉토리: ${result.cwd}`,
+    `- 상태: ${
+      result.dryRun
+        ? 'Dry-run 완료'
+        : result.timedOut
+          ? `Timeout (${result.durationMs}ms)`
+          : `Exit ${result.exitCode ?? '-'} (${result.durationMs}ms)`
+    }`,
+  ];
+  if (result.stdout.trim()) {
+    lines.push(`- stdout:\n${result.stdout.slice(0, 1200)}`);
+  }
+  if (result.stderr.trim()) {
+    lines.push(`- stderr:\n${result.stderr.slice(0, 1200)}`);
+  }
+  return lines.join('\n');
+}
+
 export default function App() {
   const {
     mode,
@@ -83,22 +71,7 @@ export default function App() {
   const pendingPlan = data?.pendingPlan;
   const sessionId = data?.sessionId;
 
-  const [command, setCommand] = useState('');
-  const [cwd, setCwd] = useState('');
-  const [title, setTitle] = useState('');
-  const [reason, setReason] = useState('');
-  const [diff, setDiff] = useState('');
-  const [rollbackCommand, setRollbackCommand] = useState('');
-  const [dryRun, setDryRun] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [composerOpen, setComposerOpen] = useState(true);
   const [outputTab, setOutputTab] = useState<OutputTab>('stdout');
-
-  useEffect(() => {
-    if (pendingPlan || payload) {
-      setComposerOpen(false);
-    }
-  }, [pendingPlan?.planId, payload?.executedAt]);
 
   useEffect(() => {
     if (!payload) return;
@@ -109,58 +82,52 @@ export default function App() {
     }
   }, [payload?.executedAt]);
 
-  const handleSubmitReview = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = command.trim();
-    if (!trimmed) return;
+  const currentRisk: CommandRiskLevel | null =
+    (pendingPlan?.reviewCard.risk.level as CommandRiskLevel | undefined) ??
+    payload?.riskLevel ??
+    null;
 
-    await runAction(() =>
+  const isFailed = Boolean(payload && !payload.dryRun && (payload.exitCode !== 0 || payload.timedOut));
+
+  const handleOpenDryRunDemo = () => {
+    void runAction(() =>
       client.executeTool('open_command_reviewer', {
-        command: trimmed,
-        ...(cwd.trim() ? { cwd: cwd.trim() } : {}),
-        ...(title.trim() ? { title: title.trim() } : {}),
-        ...(reason.trim() ? { reason: reason.trim() } : {}),
-        ...(diff.trim() ? { diff: diff.trim() } : {}),
-        ...(rollbackCommand.trim() ? { rollbackCommand: rollbackCommand.trim() } : {}),
-        dryRun,
+        command: 'kubectl rollout restart deployment/api -n production',
+        title: '프로덕션 API 롤링 재시작 (예시)',
+        reason: '신규 환경변수 반영을 위한 무중단 롤링 재시작',
+        diff: '@@ deployment/api (production) @@\n- LOG_LEVEL=debug\n+ LOG_LEVEL=info',
+        dryRun: true,
         ...(sessionId ? { sessionId } : {}),
       }),
     );
   };
 
-  const applySample = (sample: SamplePreset) => {
-    setCommand(sample.command);
-    setTitle(sample.title);
-    setReason(sample.reason);
-    setDiff(sample.diff ?? '');
-    setDryRun(sample.dryRun);
-    if (sample.diff) {
-      setShowAdvanced(true);
-    }
+  const handleReviewRollback = () => {
+    if (!payload?.rollbackCommand) return;
+    void runAction(() =>
+      client.executeTool('open_command_reviewer', {
+        command: payload.rollbackCommand!,
+        cwd: payload.cwd,
+        title: `${payload.title} · 롤백`,
+        reason: `이전 실행 명령(\`${payload.command}\`)을 되돌리기 위한 롤백 검토`,
+        dryRun: payload.dryRun,
+        ...(sessionId ? { sessionId } : {}),
+      }),
+    );
   };
 
-  const handleSyncToAgent = async () => {
+  const handleAskDebug = () => {
     if (!payload) return;
-    const summaryLines = [
-      `Command Reviewer 실행 결과: ${payload.title}`,
-      `- 명령어: ${payload.command}`,
-      `- 작업 디렉토리: ${payload.cwd}`,
-      `- 상태: ${payload.dryRun ? 'Dry-run 완료' : `Exit ${payload.exitCode ?? '-'} (${payload.durationMs}ms)`}`,
-    ];
-    if (payload.stdout.trim()) {
-      summaryLines.push(`- stdout (요약):\n${payload.stdout.slice(0, 600)}`);
-    }
-    if (payload.stderr.trim()) {
-      summaryLines.push(`- stderr (요약):\n${payload.stderr.slice(0, 600)}`);
-    }
-    await client.syncContext(summaryLines.join('\n'));
+    void runAction(async () => {
+      await client.syncContext(buildExecutionSyncText(payload));
+      await client.sendMessage(
+        `\`${payload.command}\` 실행이 실패했습니다 (${
+          payload.timedOut ? 'TIMEOUT' : `EXIT ${payload.exitCode ?? '-'}`
+        }). 원인을 분석하고 해결 방안을 제안해줘.`,
+      );
+      return data!;
+    });
   };
-
-  const hasActiveState = Boolean(pendingPlan || payload);
-  const currentRisk: CommandRiskLevel | null =
-    (pendingPlan?.reviewCard.risk.level as CommandRiskLevel | undefined) ??
-    payload?.riskLevel ??
-    null;
 
   return (
     <div className="ui-shell">
@@ -172,7 +139,7 @@ export default function App() {
               ? `${payload.category.toUpperCase()} · ${payload.cwd}`
               : pendingPlan
                 ? '승인 대기 중인 실행 계획'
-                : '실행 전 위험도·사이드이펙트·롤백 검토'}
+                : '실행 전 위험도 · 사이드이펙트 · 롤백 검토'}
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
@@ -181,15 +148,6 @@ export default function App() {
           )}
           {syncedMessage && <span className="ui-badge ui-badge-info">{syncedMessage}</span>}
           {mode === 'standalone' && <span className="ui-badge ui-badge-outline">오프라인</span>}
-          {hasActiveState && (
-            <button
-              type="button"
-              className="ui-btn ui-btn-sm"
-              onClick={() => setComposerOpen((prev) => !prev)}
-            >
-              {composerOpen ? '입력 닫기' : '새 명령 검토'}
-            </button>
-          )}
         </div>
       </header>
 
@@ -203,16 +161,33 @@ export default function App() {
           reviewCard={pendingPlan.reviewCard}
           busy={busy}
           onApprove={(planId, planHash) => {
-            void runAction(
-              () => client.approvePlan(planId, planHash),
-              'Command Reviewer 승인 실행 완료',
-            );
+            void runAction(async () => {
+              const next = await client.approvePlan(planId, planHash);
+              if (next.uiPayload) {
+                const detail = buildExecutionSyncText(next.uiPayload);
+                await client.syncContext(detail);
+                const statusLabel = next.uiPayload.dryRun
+                  ? 'DRY RUN'
+                  : next.uiPayload.timedOut
+                    ? 'TIMEOUT'
+                    : `EXIT ${next.uiPayload.exitCode ?? '-'}`;
+                await client.sendMessage(
+                  `Command Reviewer 실행 완료 (${statusLabel} · ${next.uiPayload.durationMs}ms): \`${next.uiPayload.command}\`. 실행 결과를 확인하고 이어서 진행해줘.`,
+                );
+              }
+              return next;
+            });
           }}
           onCancel={(planId) => {
-            void runAction(
-              () => client.cancelPlan(planId),
-              'Command Reviewer 실행 취소됨',
-            );
+            void runAction(async () => {
+              const cmdPreview = pendingPlan.reviewCard.commandPreview;
+              const next = await client.cancelPlan(planId);
+              await client.syncContext(`[Command Reviewer 실행 취소] ${cmdPreview}`);
+              await client.sendMessage(
+                `Command Reviewer에서 \`${cmdPreview}\` 실행을 취소했습니다.`,
+              );
+              return next;
+            });
           }}
         />
       )}
@@ -226,7 +201,7 @@ export default function App() {
                 className={
                   payload.dryRun
                     ? 'ui-badge ui-badge-outline'
-                    : payload.exitCode === 0 && !payload.timedOut
+                    : !isFailed
                       ? 'ui-badge ui-badge-success'
                       : 'ui-badge ui-badge-destructive'
                 }
@@ -321,7 +296,7 @@ export default function App() {
                       영향 대상
                     </span>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {payload.affectedResources.map((res) => (
+                      {payload.affectedResources.map((res: string) => (
                         <span key={res} className="ui-badge ui-badge-outline ui-mono">
                           {res}
                         </span>
@@ -367,212 +342,62 @@ export default function App() {
             )}
           </div>
 
-          <div className="ui-card-footer">
-            <CopyTextButton
-              text={outputTab === 'stderr' ? payload.stderr : payload.stdout || payload.command}
-              label="출력 복사"
-            />
-            <button
-              type="button"
-              className={composerOpen ? 'ui-btn' : 'ui-btn ui-btn-primary'}
-              disabled={busy}
-              onClick={() => {
-                void handleSyncToAgent();
-              }}
-            >
-              에이전트에 결과 전달
-            </button>
+          <div className="ui-card-footer" style={{ justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
+              {syncedMessage || '실행 결과가 에이전트에 자동 전달됩니다.'}
+            </span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <CopyTextButton
+                text={outputTab === 'stderr' ? payload.stderr : payload.stdout || payload.command}
+                label="출력 복사"
+              />
+              {payload.rollbackCommand && (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-sm"
+                  disabled={busy}
+                  onClick={handleReviewRollback}
+                >
+                  롤백 검토
+                </button>
+              )}
+              {isFailed && (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-sm ui-btn-primary"
+                  disabled={busy}
+                  onClick={handleAskDebug}
+                >
+                  원인 분석 요청
+                </button>
+              )}
+            </div>
           </div>
         </section>
       )}
 
-      {composerOpen && (
+      {!pendingPlan && !payload && (
         <section className="ui-card">
-          <div className="ui-card-header">
-            <div>
-              <h2 className="ui-card-title">명령어 실행 검토</h2>
-              <p className="ui-card-description">
-                입력한 명령의 위험도와 롤백 경로를 분석한 뒤 2단계 승인을 생성합니다.
+          <div className="ui-card-content">
+            <div className="ui-empty" style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
+              <div style={{ fontWeight: 500, color: 'var(--foreground)' }}>
+                에이전트 요청 대기 중
+              </div>
+              <p style={{ margin: 0, maxWidth: 320, lineHeight: 1.5 }}>
+                채팅에서 <span className="ui-mono">kubectl</span>, <span className="ui-mono">terraform</span>,{' '}
+                <span className="ui-mono">docker</span>, <span className="ui-mono">git push --force</span> 등
+                위험 명령 실행을 요청하면 이곳에 승인 카드가 자동으로 열립니다.
               </p>
-            </div>
-          </div>
-
-          <form onSubmit={(e) => void handleSubmitReview(e)}>
-            <div className="ui-card-content">
-              {!hasActiveState && (
-                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                  <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>예시:</span>
-                  {SAMPLE_PRESETS.map((sample) => (
-                    <button
-                      key={sample.label}
-                      type="button"
-                      className="ui-btn ui-btn-sm ui-btn-secondary"
-                      onClick={() => applySample(sample)}
-                    >
-                      {sample.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <label className="ui-label" htmlFor="cmd-input">
-                  명령어 (Shell / CLI)
-                </label>
-                <textarea
-                  id="cmd-input"
-                  className="ui-textarea ui-mono"
-                  rows={3}
-                  placeholder="예: kubectl rollout restart deployment/api -n production"
-                  value={command}
-                  onChange={(e) => setCommand(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <label className="ui-label" htmlFor="cwd-input">
-                  작업 디렉토리 (선택)
-                </label>
-                <input
-                  id="cwd-input"
-                  type="text"
-                  className="ui-input ui-mono"
-                  placeholder="생략 시 현재 작업 디렉토리"
-                  value={cwd}
-                  onChange={(e) => setCwd(e.target.value)}
-                />
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 8,
-                }}
-              >
-                <label
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: 12,
-                    color: 'var(--foreground)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={dryRun}
-                    onChange={(e) => setDryRun(e.target.checked)}
-                  />
-                  Dry-run (승인 시 실제 셸 미실행)
-                </label>
-
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-ghost ui-btn-sm"
-                  onClick={() => setShowAdvanced((prev) => !prev)}
-                >
-                  {showAdvanced ? '상세 옵션 접기' : '제목 · Diff · 롤백 추가'}
-                </button>
-              </div>
-
-              {showAdvanced && (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                    paddingTop: 8,
-                    borderTop: '1px solid var(--border)',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label className="ui-label" htmlFor="title-input">
-                      작업 제목
-                    </label>
-                    <input
-                      id="title-input"
-                      type="text"
-                      className="ui-input"
-                      placeholder="예: 프로덕션 API 재시작"
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                    />
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label className="ui-label" htmlFor="reason-input">
-                      실행 사유
-                    </label>
-                    <input
-                      id="reason-input"
-                      type="text"
-                      className="ui-input"
-                      placeholder="예: 신규 환경변수 반영"
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                    />
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label className="ui-label" htmlFor="rollback-input">
-                      롤백 명령어 (생략 시 자동 추론)
-                    </label>
-                    <input
-                      id="rollback-input"
-                      type="text"
-                      className="ui-input ui-mono"
-                      placeholder="예: kubectl rollout undo deployment/api -n production"
-                      value={rollbackCommand}
-                      onChange={(e) => setRollbackCommand(e.target.value)}
-                    />
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <label className="ui-label" htmlFor="diff-input">
-                      변경 예정 Diff (선택)
-                    </label>
-                    <textarea
-                      id="diff-input"
-                      className="ui-textarea ui-mono"
-                      rows={3}
-                      placeholder={'@@ config @@\n- old=value\n+ new=value'}
-                      value={diff}
-                      onChange={(e) => setDiff(e.target.value)}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="ui-card-footer">
               <button
                 type="button"
-                className="ui-btn ui-btn-ghost"
+                className="ui-btn ui-btn-sm"
                 disabled={busy}
-                onClick={() => {
-                  setCommand('');
-                  setTitle('');
-                  setReason('');
-                  setDiff('');
-                  setRollbackCommand('');
-                }}
+                onClick={handleOpenDryRunDemo}
               >
-                초기화
-              </button>
-              <button
-                type="submit"
-                className={pendingPlan ? 'ui-btn' : 'ui-btn ui-btn-primary'}
-                disabled={busy || !command.trim()}
-              >
-                {busy ? '분석 중…' : '실행 계획 검토'}
+                Dry-run 예시 보기
               </button>
             </div>
-          </form>
+          </div>
         </section>
       )}
     </div>
