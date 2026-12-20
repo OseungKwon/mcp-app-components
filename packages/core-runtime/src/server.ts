@@ -17,6 +17,11 @@ import {
   renderTerminalCard,
   renderUiDocumentCard,
 } from './adapters/terminal-card.js';
+import {
+  inspectComponentCatalog,
+  mutateComponentCatalog,
+} from './component-catalog.js';
+import { loadComponentsFromDisk } from './component-loader.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
 import type { AnyComponentDefinition, HostCapabilities } from './types.js';
@@ -29,6 +34,15 @@ const UNIVERSAL_UI_ENTRY_PATH = path.resolve(
   '..',
   'components',
   'universal-view',
+  'dist',
+  'index.html',
+);
+const MANAGER_UI_ENTRY_PATH = path.resolve(
+  __dirname,
+  '..',
+  '..',
+  'components',
+  'component-manager',
   'dist',
   'index.html',
 );
@@ -93,6 +107,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       instructions: [
         'mcp-app-components MCP server provides interactive developer UI tools:',
         '- render_ui: Render declarative dashboards (chart, kv, table, code, diff, callout, actions, form blocks) in GUI or terminal TUI overlay.',
+        '- open_component_manager: Browse, preview, enable/disable, edit-request, or delete MCP App components.',
         ...componentInstructions,
         '- get_ui_session_state: Fetch the latest masked UI session snapshot.',
       ].join('\n'),
@@ -766,7 +781,175 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     },
   );
 
-  // 6) 세션 상태 역동기화 도구 (LLM 호출 가능 · 마스킹된 요약 스냅샷만 반환)
+  // 6) 내장 컴포넌트 매니저 도구 (목록 조회 · 프리뷰 · 활성/비활성 · 수정 요청 · 삭제)
+  const managerResourceUri = 'ui://component-manager/view.html';
+  registerAppResource(
+    server,
+    managerResourceUri,
+    managerResourceUri,
+    { mimeType: RESOURCE_MIME_TYPE },
+    async () => {
+      const html = await readUiBundleOrFallback(MANAGER_UI_ENTRY_PATH, 'Component Manager');
+      return {
+        contents: [
+          {
+            uri: managerResourceUri,
+            mimeType: RESOURCE_MIME_TYPE,
+            text: html,
+          },
+        ],
+      };
+    },
+  );
+
+  const buildManagerResponse = async (
+    sessionId: string,
+    selectedId?: string,
+    notice?: string,
+  ) => {
+    const capabilities = detectHostCapabilities(server);
+    const catalog = await inspectComponentCatalog();
+    const uiPayload = {
+      catalog,
+      selectedId: selectedId ?? catalog.items[0]?.id,
+      notice,
+    };
+    const summary = {
+      enabledCount: catalog.enabledCount,
+      totalCount: catalog.totalCount,
+      ...(notice ? { notice } : {}),
+    };
+
+    sessionStore.save({
+      componentId: 'component-manager',
+      sessionId,
+      status: 'completed',
+      summary,
+      uiPayload,
+    });
+
+    const text = capabilities.supportsUi
+      ? notice ?? `Component Manager (${catalog.enabledCount}/${catalog.totalCount} enabled)`
+      : renderUiDocumentCard(
+          {
+            title: 'Component Manager',
+            subtitle: `${catalog.enabledCount}/${catalog.totalCount} enabled`,
+            status: 'info',
+            blocks: [
+              {
+                type: 'table',
+                title: 'MCP App Components',
+                columns: ['ID', 'State', 'Mode', 'Title'],
+                rows: catalog.items.map((item) => [
+                  item.id,
+                  item.enabled ? 'enabled' : 'available',
+                  item.mode,
+                  item.title,
+                ]),
+              },
+            ],
+          },
+          sessionId,
+        );
+
+    return {
+      content: [{ type: 'text' as const, text }],
+      structuredContent: {
+        componentId: 'component-manager',
+        sessionId,
+        status: 'completed',
+        summary,
+      },
+      _meta: {
+        ui: { resourceUri: managerResourceUri },
+        agentUiPayload: {
+          componentId: 'component-manager',
+          sessionId,
+          status: 'completed',
+          summary,
+          uiPayload,
+        },
+      },
+    };
+  };
+
+  registerAppTool(
+    server,
+    'open_component_manager',
+    {
+      title: 'Component Manager',
+      description:
+        '등록된 MCP App 컴포넌트 및 내장 프리셋 목록을 보고 샘플 UI/터미널 프리뷰 확인, 활성화/비활성화, 수정 요청, 커스텀 컴포넌트 삭제를 수행합니다.',
+      inputSchema: {
+        selectedId: z.string().optional().describe('처음 선택해 보여줄 컴포넌트 ID'),
+        sessionId: z.string().optional(),
+      },
+      _meta: {
+        ui: {
+          resourceUri: managerResourceUri,
+          visibility: ['model', 'app'],
+        },
+        'com.google.antigravity/ui': {
+          entrypoints: [
+            { type: 'aux_pane', title: 'Component Manager' },
+            { type: 'global', title: 'Component Manager' },
+          ],
+        },
+      },
+    },
+    async ({ selectedId, sessionId: rawSessionId }) => {
+      const sessionId =
+        typeof rawSessionId === 'string' && rawSessionId.length > 0
+          ? rawSessionId
+          : `sess_${crypto.randomBytes(8).toString('hex')}`;
+      return await buildManagerResponse(sessionId, selectedId);
+    },
+  );
+
+  registerAppTool(
+    server,
+    'manage_component_catalog',
+    {
+      title: 'Manage Component Catalog (UI Only)',
+      description: 'Component Manager UI에서 프리셋 활성화/비활성화, 커스텀 컴포넌트 삭제, 목록 새로고침을 수행합니다.',
+      inputSchema: {
+        action: z.enum(['refresh', 'enable', 'disable', 'delete']),
+        componentId: z.string().optional(),
+        sessionId: z.string().optional(),
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    async ({ action, componentId, sessionId: rawSessionId }) => {
+      const sessionId =
+        typeof rawSessionId === 'string' && rawSessionId.length > 0
+          ? rawSessionId
+          : `sess_${crypto.randomBytes(8).toString('hex')}`;
+
+      if (action === 'refresh') {
+        return await buildManagerResponse(sessionId, componentId, '컴포넌트 목록을 새로고침했습니다.');
+      }
+
+      if (!componentId) {
+        throw new Error('componentId가 필요합니다.');
+      }
+
+      const mutated = await mutateComponentCatalog({ action, componentId });
+      const nextComponents = await loadComponentsFromDisk({
+        cacheBust: true,
+        enabledIds: mutated.enabled,
+      });
+      syncComponents(nextComponents);
+
+      const nextSelected = action === 'delete' ? undefined : componentId;
+      return await buildManagerResponse(sessionId, nextSelected, mutated.message);
+    },
+  );
+
+  // 7) 세션 상태 역동기화 도구 (LLM 호출 가능 · 마스킹된 요약 스냅샷만 반환)
   server.tool(
     'get_ui_session_state',
     '이전 UI 인터랙션의 최신 마스킹된 세션 상태를 조회합니다. (동일 MCP 서버 프로세스 수명 내 유지)',

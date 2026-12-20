@@ -182,3 +182,38 @@ test('resolveEnabledComponents defaults to opt-in empty and respects CLI/env/con
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('inspectComponentCatalog returns previews and mutateComponentCatalog protects builtin presets', async () => {
+  const { inspectComponentCatalog, mutateComponentCatalog } = await import('./component-catalog.js');
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-app-catalog-'));
+  const configPath = path.join(tmpDir, 'mcp-app-components.json');
+
+  try {
+    const initial = await inspectComponentCatalog({ configPath });
+    assert.ok(initial.totalCount >= 4);
+    const curlItem = initial.items.find((it) => it.id === 'curl-viewer');
+    assert.ok(curlItem);
+    assert.equal(curlItem.builtin, true);
+    assert.ok(curlItem.previewDocument.blocks.length > 0);
+    assert.ok(curlItem.previewTerminalCard.includes('cURL Viewer'));
+
+    await mutateComponentCatalog({ action: 'enable', componentId: 'curl-viewer', configPath });
+    const afterEnable = await inspectComponentCatalog({ configPath });
+    assert.equal(afterEnable.items.find((it) => it.id === 'curl-viewer')?.enabled, true);
+
+    await assert.rejects(
+      () => mutateComponentCatalog({ action: 'delete', componentId: 'curl-viewer', configPath }),
+      /내장 프리셋/,
+    );
+
+    await mutateComponentCatalog({ action: 'disable', componentId: 'curl-viewer', configPath });
+    const afterDisable = await inspectComponentCatalog({ configPath });
+    assert.equal(afterDisable.items.find((it) => it.id === 'curl-viewer')?.enabled, false);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
