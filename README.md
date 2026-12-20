@@ -1,5 +1,7 @@
 # mcp-app-components
 
+**English** | [한국어](./README.ko.md)
+
 Interactive **MCP Apps** (`@modelcontextprotocol/ext-apps`) UI components & runtime for developer workflows — with **24-bit TrueColor TUI fallback**, **two-phase approval gates**, and **secret isolation**.
 
 ## Why mcp-app-components?
@@ -23,8 +25,6 @@ The official **MCP Apps** extension (`io.modelcontextprotocol/ui`) lets MCP serv
   <source media="(prefers-color-scheme: light)" srcset="./docs/assets/architecture.png">
   <img alt="mcp-app-components Architecture" src="./docs/assets/architecture.png" width="100%">
 </picture>
-
-<sub>Source HTML: [docs/assets/architecture.html](./docs/assets/architecture.html) · Built with [stack-diagram](https://stacks.caru.moe)</sub>
 
 ## Built-in Tools & Components
 
