@@ -1,8 +1,14 @@
 {
-  "name": "agent-ui-runtime",
+  "name": "mcp-app-components",
   "version": "0.1.0",
+  "description": "Interactive MCP Apps UI components & runtime with 24-bit TUI fallback and approval gates",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/OseungKwon/mcp-app-components.git"
+  },
   "workspaces": [
     "packages/core-runtime",
     "packages/ui-kit",
@@ -11,6 +17,7 @@
   ],
   "scripts": {
     "create:component": "node scripts/create-component.mjs",
+    "list:components": "node scripts/list-components.mjs",
     "build:ui": "npm run build:ui --workspaces --if-present",
     "build:core": "npm run build --workspace=@agent-ui/core-runtime && npm run build --workspace=@agent-ui/tui-overlay",
     "build:components-server": "npm run build:server --workspaces --if-present",
