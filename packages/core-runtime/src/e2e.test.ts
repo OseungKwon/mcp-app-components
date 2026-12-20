@@ -105,7 +105,7 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
 
     assert.equal(structured.status, 'pending_approval');
     assert.equal(structured.riskLevel, 'high');
-    assert.ok(metaPayload?.pendingPlan?.planHash.startsWith('sha256:'));
+    assert.ok(metaPayload?.pendingPlan?.planHash.startsWith('hmac-sha256:'));
     assert.ok(metaPayload?.pendingPlan?.reviewCard.rollback?.value?.includes('rollout undo'));
 
     const { planId, planHash } = metaPayload!.pendingPlan!;
