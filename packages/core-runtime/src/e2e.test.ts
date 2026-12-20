@@ -166,6 +166,38 @@ test('E2E CLI host (no UI, no elicitation): returns Unicode terminal card fallba
   }
 });
 
+test('E2E CLI host (no UI): model cannot self-approve via approve_action_plan even with the correct planHash', async () => {
+  const pair = await connectTestPair({});
+  try {
+    // UI 확장이 없는 호스트는 visibility ["app"]을 해석하지 않아 도구가 모델에 그대로 보인다
+    const toolNames = (await pair.client.listTools()).tools.map((t) => t.name);
+    assert.ok(toolNames.includes('approve_action_plan'));
+
+    const res = await pair.client.callTool({
+      name: 'command_review',
+      arguments: { command: 'echo should-not-run', dryRun: true },
+    });
+    const { planId } = res.structuredContent as { planId: string };
+    // 모델이 공개 코드로 해시를 재계산했거나 어떤 경로로든 알아낸 최악의 경우를 가정
+    const planHash = pair.runtime.planStore.get(planId)!.planHash;
+
+    const selfApprove = await pair.client.callTool({
+      name: 'approve_action_plan',
+      arguments: { planId, planHash },
+    });
+    assert.equal(selfApprove.isError, true);
+    assert.equal(pair.runtime.planStore.get(planId)?.status, 'pending');
+
+    const catalogMutation = await pair.client.callTool({
+      name: 'manage_component_catalog',
+      arguments: { action: 'disable', componentId: 'command-reviewer' },
+    });
+    assert.equal(catalogMutation.isError, true);
+  } finally {
+    await pair.close();
+  }
+});
+
 test('E2E CLI host with MCP Elicitation: accept (confirm=true) executes plan in one turn', async () => {
   const pair = await connectTestPair({
     elicitation: { form: {} },

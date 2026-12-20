@@ -514,6 +514,18 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     return { added, updated, removed };
   };
 
+  // visibility ["app"]은 MCP Apps를 지원하는 호스트만 해석한다.
+  // UI 확장이 없는 호스트는 이 필드를 무시하고 도구를 모델에 그대로 노출하므로,
+  // 상태를 바꾸는 UI 전용 도구는 서버에서도 호출 주체를 한 번 더 확인한다.
+  // (터미널 오버레이 · Elicitation 승인은 이 도구를 거치지 않고 executeApprovedPlan을 직접 호출한다)
+  const assertCalledFromAppHost = (toolName: string) => {
+    if (!detectHostCapabilities(server).supportsUi) {
+      throw new Error(
+        `${toolName}은(는) MCP Apps UI에서만 호출할 수 있습니다. 이 호스트는 UI 확장을 지원하지 않아 모델의 직접 호출을 차단했습니다. 터미널에서는 TUI 오버레이 또는 Elicitation 승인 프롬프트를 사용하세요.`,
+      );
+    }
+  };
+
   // 2) 공통 승인 도구 (UI 전용: visibility ["app"] — LLM 직접 승인 원천 차단)
   registerAppTool(
     server,
@@ -531,7 +543,10 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         },
       },
     },
-    async ({ planId, planHash }) => await executeApprovedPlan(planId, planHash),
+    async ({ planId, planHash }) => {
+      assertCalledFromAppHost('approve_action_plan');
+      return await executeApprovedPlan(planId, planHash);
+    },
   );
 
   // 3) 공통 취소 도구 (UI 전용)
@@ -929,6 +944,10 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         typeof rawSessionId === 'string' && rawSessionId.length > 0
           ? rawSessionId
           : `sess_${crypto.randomBytes(8).toString('hex')}`;
+
+      if (action !== 'refresh') {
+        assertCalledFromAppHost('manage_component_catalog');
+      }
 
       if (action === 'refresh') {
         return await buildManagerResponse(sessionId, componentId, '컴포넌트 목록을 새로고침했습니다.');
