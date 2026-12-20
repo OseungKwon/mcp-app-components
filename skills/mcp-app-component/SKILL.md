@@ -1,6 +1,6 @@
 ---
 name: mcp-app-component
-description: "mcp-app-components에 새로운 커스텀 UI 컴포넌트를 추가·수정·연동하고 빌드 및 테스트까지 완료하는 스킬. 사용자가 '컴포넌트 추가해줘', '커스텀 UI 컴포넌트 만들어줘', '새 뷰어 추가', '어떤 UI 컴포넌트가 있어?' 등 컴포넌트 목록 조회·시안 설계·생성/수정을 요청하면 즉시 트리거한다."
+description: "에이전트용 인터랙티브 UI 컴포넌트를 조회·설계·추가·수정하고 바로 쓸 수 있게 빌드합니다. '컴포넌트 추가해줘', '새 뷰어 만들어줘', '어떤 UI 컴포넌트가 있어?' 같은 요청 시 사용합니다."
 ---
 
 # MCP App Components — 컴포넌트 탐색 · 시안 비교 · 추가 가이드
@@ -13,26 +13,26 @@ description: "mcp-app-components에 새로운 커스텀 UI 컴포넌트를 추�
 
 ### 1. 기존 목록 확인 및 프리셋 활성화 (재사용 우선)
 새 컴포넌트를 바로 만들기 전에 현재 활성화된 컴포넌트와 선택 가능한 내장 프리셋을 먼저 확인한다.
-- 사용자가 "어떤 컴포넌트가 있어?", "프리셋 프리뷰 보여줘", "컴포넌트 관리 열어줘"라고 물으면 먼저 `open_component_manager` 도구를 호출해 GUI/터미널에서 목록과 프리뷰를 직접 보고 활성/비활성·수정·삭제할 수 있게 한다.
+- 사용자가 "어떤 컴포넌트가 있어?", "프리셋 프리뷰 보여줘", "설정 열어줘"라고 물으면 먼저 `settings` 도구를 호출해 GUI/터미널에서 목록과 프리뷰를 직접 보고 활성/비활성·수정·삭제할 수 있게 한다.
 - CLI로 확인해야 할 때는 아래 명령을 실행한다:
 ```bash
 cd /Users/oseungkwon/.gemini/antigravity/scratch/agent-ui-runtime
 npm run list:components
 ```
-- 기본 실행 시에는 범용 도구(`render_ui`, `open_component_manager`, `get_ui_session_state`)만 활성화되어 있으며, 내장 프리셋(`command-reviewer`)은 Opt-in으로 필요할 때 추가한다.
+- 기본 실행 시에는 범용 도구(`view`, `settings`, `ui_state`)만 활성화되어 있으며, 내장 프리셋(`command-reviewer`)은 Opt-in으로 필요할 때 추가한다.
 - 원하는 기능이 내장 프리셋(`available`)에 이미 있으면 새로 만들지 말고 Component Manager에서 활성화하거나 아래 명령으로 즉시 활성화한다(`mcp-app-components.json` 갱신 + 핫 리로드):
 ```bash
 npm run add:component -- <preset-id>
 # 비활성화: npm run remove:component -- <preset-id>
 ```
-- 기존 `render_ui` 블록 8종(`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`)으로 충분히 해결할 수 있으면 커스텀 컴포넌트 없이 `render_ui` 재사용을 먼저 제안한다.
+- 기존 `view` 블록 8종(`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`)으로 충분히 해결할 수 있으면 커스텀 컴포넌트 없이 `view` 재사용을 먼저 제안한다.
 
 ### 2. 시안 2~3안 제시 및 방식 확정 (모호하거나 복잡한 요구사항일 때)
 요구사항이 열려 있거나 한 번에 레이아웃·인터랙션을 단정하기 어려운 경우, 바로 `create:component`를 실행하지 않고 **2~3개 안을 비교 제시**한다.
-- **안 A (선언형 `render_ui`)**: 빌드 없이 블록 조합만으로 즉시 시각화
+- **안 A (`view` 즉석 시각화)**: 빌드 없이 블록 조합만으로 즉시 시각화
 - **안 B (`--mode presenter`)**: 타 MCP/CLI 데이터를 받아 전용 React UI(필터·정렬·행 선택 등)로 시각화하고 `submit_ui_action`으로 결과 반환
 - **안 C (`--mode executor`)**: 직접 API/CLI/SDK 실행 + 2단계 승인 게이트(`prepare`/`execute`, diff/rollback/cost 리뷰, 시크릿 격리) 적용
-- 레이아웃을 눈으로 보고 고르는 편이 나은 경우, `render_ui` 도구로 샘플 데이터를 넣은 **프로토타입 미리보기**를 먼저 띄운 뒤 사용자가 확정한 안으로 진행한다.
+- 레이아웃을 눈으로 보고 고르는 편이 나은 경우, `view` 도구로 샘플 데이터를 넣은 **프로토타입 미리보기**를 먼저 띄운 뒤 사용자가 확정한 안으로 진행한다.
 - 사용자가 이미 스펙·모드·레이아웃을 명확히 지정했다면 이 단계를 짧게 확인하거나 생략하고 바로 3단계로 넘어간다.
 
 ### 3. 스캐폴딩 생성

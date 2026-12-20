@@ -54,14 +54,14 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
     const toolsResp = await pair.client.listTools();
     const byName = new Map(toolsResp.tools.map((t) => [t.name, t]));
 
-    assert.ok(byName.has('open_command_reviewer'));
+    assert.ok(byName.has('command_review'));
     assert.ok(byName.has('approve_action_plan'));
     assert.ok(byName.has('cancel_action_plan'));
     assert.ok(byName.has('get_ui_payload'));
-    assert.ok(byName.has('get_ui_session_state'));
+    assert.ok(byName.has('ui_state'));
 
     // LLM 입력 스키마에 confirmed 및 openInBrowser 플래그가 없어야 함
-    for (const toolName of ['open_command_reviewer']) {
+    for (const toolName of ['command_review']) {
       const props = (byName.get(toolName)?.inputSchema.properties ?? {}) as Record<string, unknown>;
       assert.equal('confirmed' in props, false, `${toolName} must not expose confirmed`);
       assert.equal('openInBrowser' in props, false, `${toolName} must not expose openInBrowser`);
@@ -84,7 +84,7 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
 
     // 1단계: 명령 실행 제안 → 승인 대기
     const proposeRes = await pair.client.callTool({
-      name: 'open_command_reviewer',
+      name: 'command_review',
       arguments: {
         command: 'kubectl rollout restart deployment/api -n production',
         title: '프로덕션 API 재시작',
@@ -134,7 +134,7 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
 
     // 5단계: get_ui_session_state 역동기화 확인
     const stateRes = await pair.client.callTool({
-      name: 'get_ui_session_state',
+      name: 'ui_state',
       arguments: { componentId: 'command-reviewer', sessionId: 'e2e-cmd-1' },
     });
     const stateText = (stateRes.content as Array<{ text: string }>)[0]?.text ?? '';
@@ -150,7 +150,7 @@ test('E2E CLI host (no UI, no elicitation): returns Unicode terminal card fallba
   const pair = await connectTestPair({});
   try {
     const res = await pair.client.callTool({
-      name: 'open_command_reviewer',
+      name: 'command_review',
       arguments: {
         command: 'terraform destroy -auto-approve',
         dryRun: true,
@@ -181,7 +181,7 @@ test('E2E CLI host with MCP Elicitation: accept (confirm=true) executes plan in 
 
   try {
     const res = await pair.client.callTool({
-      name: 'open_command_reviewer',
+      name: 'command_review',
       arguments: {
         command: 'kubectl rollout restart deployment/api -n production',
         dryRun: true,
@@ -189,15 +189,15 @@ test('E2E CLI host with MCP Elicitation: accept (confirm=true) executes plan in 
       },
     });
 
-    assert.ok(receivedMessage.includes('╭─ [HIGH] Command Reviewer · 사용자 승인 대기'));
+    assert.ok(receivedMessage.includes('╭─ [HIGH] Command Review · 사용자 승인 대기'));
     assert.ok(receivedMessage.includes('kubectl rollout restart'));
 
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('Command Reviewer'));
+    assert.ok(text.includes('Command Review'));
     assert.equal((res.structuredContent as { executed: boolean }).executed, true);
 
     const stateRes = await pair.client.callTool({
-      name: 'get_ui_session_state',
+      name: 'ui_state',
       arguments: { componentId: 'command-reviewer', sessionId: 'e2e-elicit-ok' },
     });
     const parsed = JSON.parse((stateRes.content as Array<{ text: string }>)[0]?.text ?? '{}') as {
@@ -222,7 +222,7 @@ test('E2E CLI host with MCP Elicitation: decline or confirm=false cancels plan s
 
   try {
     const res = await pair.client.callTool({
-      name: 'open_command_reviewer',
+      name: 'command_review',
       arguments: {
         command: 'terraform destroy -auto-approve',
         dryRun: true,
@@ -236,7 +236,7 @@ test('E2E CLI host with MCP Elicitation: decline or confirm=false cancels plan s
     assert.equal((res.structuredContent as { status: string }).status, 'cancelled');
 
     const stateRes = await pair.client.callTool({
-      name: 'get_ui_session_state',
+      name: 'ui_state',
       arguments: { componentId: 'command-reviewer', sessionId: 'e2e-elicit-cancel' },
     });
     const parsed = JSON.parse((stateRes.content as Array<{ text: string }>)[0]?.text ?? '{}') as {
@@ -258,7 +258,7 @@ test('E2E CLI host with MCP Elicitation: error falls back to pending approval ca
 
   try {
     const res = await pair.client.callTool({
-      name: 'open_command_reviewer',
+      name: 'command_review',
       arguments: {
         command: 'kubectl rollout restart deployment/api -n production',
         dryRun: true,
@@ -291,7 +291,7 @@ test('E2E GUI host with both UI and Elicitation: prioritizes MCP Apps UI over El
 
   try {
     const res = await pair.client.callTool({
-      name: 'open_command_reviewer',
+      name: 'command_review',
       arguments: {
         command: 'kubectl rollout restart deployment/api -n production',
         dryRun: true,
@@ -310,14 +310,14 @@ test('E2E Antigravity entrypoints: empty {} launch returns default view without 
   });
   try {
     const toolsResp = await pair.client.listTools();
-    const cmdTool = toolsResp.tools.find((t) => t.name === 'open_command_reviewer');
+    const cmdTool = toolsResp.tools.find((t) => t.name === 'command_review');
     const agyMeta = (cmdTool?._meta as Record<string, unknown> | undefined)?.[
       'com.google.antigravity/ui'
     ] as { entrypoints?: Array<{ type: string }> } | undefined;
     assert.ok(agyMeta?.entrypoints?.some((e) => e.type === 'aux_pane'));
     assert.ok(agyMeta?.entrypoints?.some((e) => e.type === 'global'));
 
-    const emptyCmd = await pair.client.callTool({ name: 'open_command_reviewer', arguments: {} });
+    const emptyCmd = await pair.client.callTool({ name: 'command_review', arguments: {} });
     assert.equal(emptyCmd.isError, undefined);
     assert.equal((emptyCmd.structuredContent as { status: string }).status, 'empty');
   } finally {
@@ -356,17 +356,17 @@ test('E2E CLI host with AGENT_UI_OVERLAY_SOCK: approves plan via single-terminal
   const pair = await connectTestPair({});
   try {
     const res = await pair.client.callTool({
-      name: 'open_command_reviewer',
+      name: 'command_review',
       arguments: {
         command: 'kubectl rollout restart deployment/api -n production',
         dryRun: true,
         sessionId: 'e2e-overlay-1',
       },
     });
-    assert.equal(receivedTitle, 'Command Reviewer');
+    assert.equal(receivedTitle, 'Command Review');
     assert.equal((res.structuredContent as { executed: boolean }).executed, true);
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('Command Reviewer'));
+    assert.ok(text.includes('Command Review'));
   } finally {
     if (prevSock === undefined) delete process.env.AGENT_UI_OVERLAY_SOCK;
     else process.env.AGENT_UI_OVERLAY_SOCK = prevSock;
@@ -411,9 +411,9 @@ test('E2E render_ui: works across GUI host, CLI Unicode card fallback, and CLI T
   });
   try {
     const tools = await guiPair.client.listTools();
-    assert.ok(tools.tools.some((t) => t.name === 'render_ui'));
+    assert.ok(tools.tools.some((t) => t.name === 'view'));
 
-    const res = await guiPair.client.callTool({ name: 'render_ui', arguments: sampleDoc });
+    const res = await guiPair.client.callTool({ name: 'view', arguments: sampleDoc });
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
     assert.ok(text.includes('[WARN] Datadog · checkout-api APM'));
     const meta = res._meta as {
@@ -434,7 +434,7 @@ test('E2E render_ui: works across GUI host, CLI Unicode card fallback, and CLI T
   // 2) CLI host without overlay -> Unicode card
   const cliPair = await connectTestPair({});
   try {
-    const res = await cliPair.client.callTool({ name: 'render_ui', arguments: sampleDoc });
+    const res = await cliPair.client.callTool({ name: 'view', arguments: sampleDoc });
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
     assert.ok(text.includes('╭─ [WARN] Datadog · checkout-api APM'));
     assert.ok(text.includes('apm/latency_ms [ms]'));
@@ -471,7 +471,7 @@ test('E2E render_ui: works across GUI host, CLI Unicode card fallback, and CLI T
 
   const overlayPair = await connectTestPair({});
   try {
-    await overlayPair.client.callTool({ name: 'render_ui', arguments: sampleDoc });
+    await overlayPair.client.callTool({ name: 'view', arguments: sampleDoc });
     assert.equal(receivedDocTitle, 'Datadog · checkout-api APM');
   } finally {
     if (prevSock === undefined) delete process.env.AGENT_UI_OVERLAY_SOCK;
@@ -525,7 +525,7 @@ test('E2E custom Presenter component: Data-In, toUiDocument fallback, and submit
   try {
     // 1) Data-In: prepare/execute/formatTextSummary 없이도 toUiDocument로 유니코드 카드 자동 렌더링
     const openRes = await client.callTool({
-      name: 'open_issue_picker',
+      name: 'issue_picker',
       arguments: {
         heading: 'Sprint Backlog',
         items: [
@@ -558,7 +558,7 @@ test('E2E custom Presenter component: Data-In, toUiDocument fallback, and submit
 
     // 3) 에이전트가 get_ui_session_state로 사용자 선택 결과를 회수해 다음 도구로 체이닝
     const stateRes = await client.callTool({
-      name: 'get_ui_session_state',
+      name: 'ui_state',
       arguments: { componentId: 'issue-picker', sessionId: 'sess_picker_1' },
     });
     const stateJson = JSON.parse(
@@ -604,11 +604,11 @@ test('E2E hot-reload: syncComponents dynamically adds/removes tools and emits to
     assert.deepEqual(addDiff.added, ['live-widget']);
 
     const afterAdd = await client.listTools();
-    assert.equal(afterAdd.tools.some((t) => t.name === 'open_live_widget'), true);
+    assert.equal(afterAdd.tools.some((t) => t.name === 'live_widget'), true);
     assert.ok(listChangedCount >= 1);
 
     const callRes = await client.callTool({
-      name: 'open_live_widget',
+      name: 'live_widget',
       arguments: { message: 'hot-reload ok' },
     });
     const text = (callRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '';
@@ -617,7 +617,7 @@ test('E2E hot-reload: syncComponents dynamically adds/removes tools and emits to
     const removeDiff = runtime.syncComponents([]);
     assert.deepEqual(removeDiff.removed, ['live-widget']);
     const afterRemove = await client.listTools();
-    assert.equal(afterRemove.tools.some((t) => t.name === 'open_live_widget'), false);
+    assert.equal(afterRemove.tools.some((t) => t.name === 'live_widget'), false);
   } finally {
     await client.close();
     await runtime.server.close();

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 등록된 커스텀 컴포넌트와 선언형 render_ui 블록 목록을 조회하는 CLI.
+ * 등록된 커스텀 컴포넌트와 view 블록 목록을 조회하는 CLI.
  * 사용법:
  *   npm run list:components
  *   npm run list:components -- --json
@@ -124,7 +124,7 @@ async function main() {
     console.log(
       JSON.stringify(
         {
-          declarativeTool: 'render_ui',
+          declarativeTool: 'view',
           blocks: DECLARATIVE_BLOCKS,
           components,
         },
@@ -135,7 +135,7 @@ async function main() {
     return;
   }
 
-  console.log('\n[1] Declarative UI Tool: render_ui (빌드 없이 즉시 사용)');
+  console.log('\n[1] Declarative UI Tool: view (빌드 없이 즉시 사용)');
   for (const b of DECLARATIVE_BLOCKS) {
     console.log(`  - ${pad(b.type, 10)} ${b.summary}`);
   }

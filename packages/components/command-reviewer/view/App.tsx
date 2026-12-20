@@ -91,7 +91,7 @@ export default function App() {
 
   const handleOpenDryRunDemo = () => {
     void runAction(() =>
-      client.executeTool('open_command_reviewer', {
+      client.executeTool('command_review', {
         command: 'kubectl rollout restart deployment/api -n production',
         title: '프로덕션 API 롤링 재시작 (예시)',
         reason: '신규 환경변수 반영을 위한 무중단 롤링 재시작',
@@ -105,7 +105,7 @@ export default function App() {
   const handleReviewRollback = () => {
     if (!payload?.rollbackCommand) return;
     void runAction(() =>
-      client.executeTool('open_command_reviewer', {
+      client.executeTool('command_review', {
         command: payload.rollbackCommand!,
         cwd: payload.cwd,
         title: `${payload.title} · 롤백`,

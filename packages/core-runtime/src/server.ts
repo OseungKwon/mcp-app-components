@@ -96,7 +96,7 @@ export interface RuntimeServerInstance {
 
 export function createAgentUiRuntimeServer(components: AnyComponentDefinition[]): RuntimeServerInstance {
   const componentInstructions = components.map(
-    (c) => `- open_${c.id.replace(/-/g, '_')}: ${c.description}`,
+    (c) => `- ${c.toolName ?? c.id.replace(/-/g, '_')}: ${c.description}`,
   );
   const server = new McpServer(
     {
@@ -105,11 +105,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     },
     {
       instructions: [
-        'mcp-app-components MCP server provides interactive developer UI tools:',
-        '- render_ui: Render declarative dashboards (chart, kv, table, code, diff, callout, actions, form blocks) in GUI or terminal TUI overlay.',
-        '- open_component_manager: Browse, preview, enable/disable, edit-request, or delete MCP App components.',
+        'mcp-app-components MCP server provides interactive UI tools:',
+        '- view: Render charts, tables, cards, code, diffs, and forms in the side panel or terminal.',
+        '- settings: Browse, preview, enable/disable, edit, or delete UI components.',
         ...componentInstructions,
-        '- get_ui_session_state: Fetch the latest masked UI session snapshot.',
+        '- ui_state: Fetch the latest masked UI session snapshot.',
       ].join('\n'),
     },
   );
@@ -396,7 +396,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
   // 1) 컴포넌트별 Tool + ui:// Resource 등록 (런타임 핫-리로드 지원)
   const registerComponent = (component: AnyComponentDefinition) => {
     const resourceUri = `ui://${component.id}/view.html`;
-    const toolName = `open_${component.id.replace(/-/g, '_')}`;
+    const toolName = component.toolName ?? component.id.replace(/-/g, '_');
 
     const existing = registeredHandles.get(component.id);
     if (existing) {
@@ -703,11 +703,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
 
   registerAppTool(
     server,
-    'render_ui',
+    'view',
     {
-      title: 'Render Declarative UI',
+      title: 'View',
       description:
-        '선언형 블록(chart, kv, table, code, diff, callout, actions, form)으로 구성된 개발자 UI(Datadog 메트릭, K8s 상태, 로그, 인터랙티브 폼/액션 등)를 GUI 패널 및 단일 터미널 24-bit TrueColor 오버레이/유니코드 카드로 즉시 렌더링합니다.',
+        '차트·표·요약 카드·코드·Diff·버튼·폼 블록을 조합해 사이드 패널 또는 터미널에 즉석 UI를 렌더링합니다.',
       inputSchema: UiDocumentInputSchema.shape,
       _meta: {
         ui: {
@@ -832,7 +832,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       ? notice ?? `Component Manager (${catalog.enabledCount}/${catalog.totalCount} enabled)`
       : renderUiDocumentCard(
           {
-            title: 'Component Manager',
+            title: 'Settings',
             subtitle: `${catalog.enabledCount}/${catalog.totalCount} enabled`,
             status: 'info',
             blocks: [
@@ -876,11 +876,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
 
   registerAppTool(
     server,
-    'open_component_manager',
+    'settings',
     {
-      title: 'Component Manager',
+      title: 'Settings',
       description:
-        '등록된 MCP App 컴포넌트 및 내장 프리셋 목록을 보고 샘플 UI/터미널 프리뷰 확인, 활성화/비활성화, 수정 요청, 커스텀 컴포넌트 삭제를 수행합니다.',
+        '등록된 UI 컴포넌트 및 프리셋 목록을 보고 프리뷰 확인, 켜기/끄기, 수정 요청, 커스텀 컴포넌트 삭제를 수행합니다.',
       inputSchema: {
         selectedId: z.string().optional().describe('처음 선택해 보여줄 컴포넌트 ID'),
         sessionId: z.string().optional(),
@@ -892,8 +892,8 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         },
         'com.google.antigravity/ui': {
           entrypoints: [
-            { type: 'aux_pane', title: 'Component Manager' },
-            { type: 'global', title: 'Component Manager' },
+            { type: 'aux_pane', title: 'Settings' },
+            { type: 'global', title: 'Settings' },
           ],
         },
       },
@@ -952,7 +952,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
 
   // 7) 세션 상태 역동기화 도구 (LLM 호출 가능 · 마스킹된 요약 스냅샷만 반환)
   server.tool(
-    'get_ui_session_state',
+    'ui_state',
     '이전 UI 인터랙션의 최신 마스킹된 세션 상태를 조회합니다. (동일 MCP 서버 프로세스 수명 내 유지)',
     {
       componentId: z.string().optional(),

@@ -12,7 +12,7 @@
 
 ## 주요 기능
 
-### 1. 선언형 UI (`render_ui`)
+### 1. 선언형 UI (`view`)
 React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바로 렌더링합니다. `chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form` 8종 블록을 지원합니다.
 
 ```json
@@ -49,22 +49,22 @@ React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바
 
 ## 기본 도구 & 선택 프리셋
 
-기본 실행 시에는 도구 스키마 부담을 줄이기 위해 범용 코어 도구(`render_ui`, `open_component_manager`, `get_ui_session_state`)만 활성화됩니다. 도메인 컴포넌트는 Component Manager UI나 `--with`/`--all` 플래그, `npm run add:component`로 필요한 것만 선택 활성화(Opt-in)합니다.
+기본 실행 시에는 도구 스키마 부담을 줄이기 위해 범용 코어 도구(`view`, `settings`, `ui_state`)만 활성화됩니다. 도메인 컴포넌트는 Settings UI나 `--with`/`--all` 플래그, `npm run add:component`로 필요한 것만 선택 활성화(Opt-in)합니다.
 
 | 도구 | 모드 | 기본 상태 | 역할 |
 |---|---|---|---|
-| `render_ui` | 선언형 | **기본 활성** | 8종 블록(`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`)으로 즉시 대시보드 렌더링 |
-| `open_component_manager` | 관리 UI | **기본 활성** | 컴포넌트 목록 탐색, GUI/터미널 프리뷰 확인, 프리셋 활성/비활성, 수정 요청, 커스텀 컴포넌트 삭제 |
-| `get_ui_session_state` | 유틸리티 | **기본 활성** | 최근 UI 세션의 마스킹된 상태 스냅샷 조회 |
-| `open_command_reviewer` | Executor | 선택 (`command-reviewer`) | `git`, `kubectl`, `docker`, `terraform`, `aws`, `rm` 등 모든 셸/CLI 명령 실행 전 위험도·사이드이펙트·diff·롤백을 검토하고 승인 후 1회 실행 |
+| `view` | 선언형 | **기본 활성** | 8종 블록(`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`)으로 차트·표·카드·Diff 즉시 렌더링 |
+| `settings` | 관리 UI | **기본 활성** | 컴포넌트 목록 탐색, GUI/터미널 프리뷰 확인, 프리셋 활성/비활성, 수정 요청, 커스텀 컴포넌트 삭제 |
+| `ui_state` | 유틸리티 | **기본 활성** | 최근 UI 세션의 마스킹된 상태 스냅샷 조회 |
+| `command_review` | Executor | 선택 (`command-reviewer`) | `git`, `kubectl`, `docker`, `terraform`, `aws`, `rm` 등 모든 셸/CLI 명령 실행 전 위험도·사이드이펙트·diff·롤백을 검토하고 승인 후 1회 실행 |
 
 ### 사용 예시
 
 | 에이전트 앱에서 입력 예시 | 호출 도구 | 동작 |
 |---|---|---|
-| *"`kubectl rollout restart deployment/api -n production` 실행 전에 검토해줘"* | `open_command_reviewer` | 위험도 분석, 시크릿 마스킹, 롤백 명령 추론, diff 확인 후 1회 승인 실행 |
-| *"컴포넌트 관리 열어서 프리셋 프리뷰 보여줘"* | `open_component_manager` | 프리셋·커스텀 컴포넌트 목록과 GUI/터미널 프리뷰를 보고 즉시 활성/비활성 |
-| *"checkout-api 최근 1시간 APM 지연시간과 에러율을 대시보드로 보여줘"* | `render_ui` | 별도 빌드 없이 `chart` + `kv` + `table` + `code` 블록으로 렌더링 ([datadog-ui 예시 스킬](./examples/skills/datadog-ui/SKILL.md)) |
+| *"`kubectl rollout restart deployment/api -n production` 실행 전에 검토해줘"* | `command_review` | 위험도 분석, 시크릿 마스킹, 롤백 명령 추론, diff 확인 후 1회 승인 실행 |
+| *"설정 열어서 프리셋 프리뷰 보여줘"* | `settings` | 프리셋·커스텀 컴포넌트 목록과 GUI/터미널 프리뷰를 보고 즉시 활성/비활성 |
+| *"checkout-api 최근 1시간 APM 지연시간과 에러율을 표와 차트로 보여줘"* | `view` | 별도 빌드 없이 `chart` + `kv` + `table` + `code` 블록으로 렌더링 ([datadog-ui 예시 스킬](./examples/skills/datadog-ui/SKILL.md)) |
 
 ## 설치 및 연결
 
@@ -74,7 +74,7 @@ npm run build
 npm test
 ```
 
-MCP 클라이언트 설정(Claude Desktop, Cursor, Antigravity 등)에 서버를 등록합니다. 필요한 프리셋만 `--with`로 넘기거나 `--all`을 붙일 수 있습니다(옵션 없이 실행하면 `render_ui`만 활성화).
+MCP 클라이언트 설정(Claude Desktop, Cursor, Antigravity 등)에 서버를 등록합니다. 필요한 프리셋만 `--with`로 넘기거나 `--all`을 붙일 수 있습니다(옵션 없이 실행하면 `view` + `settings`만 활성화).
 
 ```json
 {

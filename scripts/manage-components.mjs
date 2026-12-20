@@ -84,7 +84,7 @@ async function main() {
 
   if (useAll) {
     await writeEnabled([]);
-    console.log('[mcp-app-components] 모든 선택 컴포넌트를 비활성화했습니다. (render_ui만 유지)');
+    console.log('[mcp-app-components] 모든 선택 컴포넌트를 비활성화했습니다. (view만 유지)');
     return;
   }
 

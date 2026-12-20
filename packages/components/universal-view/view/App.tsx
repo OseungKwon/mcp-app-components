@@ -233,7 +233,7 @@ export default function App() {
     return (
       <div className="ui-shell">
         <div className="ui-empty">
-          선언형 UI 문서(<code className="ui-mono">render_ui</code>)를 기다리는 중입니다.
+          UI 문서(<code className="ui-mono">view</code>)를 기다리는 중입니다.
         </div>
       </div>
     );

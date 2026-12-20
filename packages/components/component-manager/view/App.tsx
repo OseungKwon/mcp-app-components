@@ -232,7 +232,7 @@ export default function App() {
       <header className="ui-header" style={{ alignItems: 'center' }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <h1 className="ui-title">Components</h1>
+            <h1 className="ui-title">Settings</h1>
             {catalog && (
               <span className="ui-badge ui-badge-outline ui-mono">
                 {catalog.enabledCount}/{catalog.totalCount} active
@@ -240,7 +240,7 @@ export default function App() {
             )}
           </div>
           <p className="ui-subtitle">
-            {payload?.notice ?? 'render_ui is always active · toggle presets or inspect previews'}
+            {payload?.notice ?? 'view is always active · toggle presets or inspect previews'}
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

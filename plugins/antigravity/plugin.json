@@ -1,4 +1,4 @@
 {
   "name": "mcp-app-components",
-  "description": "MCP App Components — 선언형 UI(render_ui), Component Manager, 선택형 프리셋(command-reviewer 등) 및 2단계 승인 게이트"
+  "description": "AI 에이전트용 인터랙티브 UI 컴포넌트. 차트·표·실행 승인 카드를 사이드 패널과 터미널에서 바로 띄우고 조작합니다."
 }

@@ -33,12 +33,12 @@ npm run build
 ## 3. 다른 MCP/도구와 연동하는 패턴 (Data-In → UI → Action-Out)
 
 1. **Data-In (타 도구 결과 주입)**:
-   - 에이전트가 Jira / GitHub / Datadog / DB MCP 등에서 데이터를 조회한 뒤 `open_<component_id>` 도구로 전달합니다.
+   - 에이전트가 Jira / GitHub / Datadog / DB MCP 등에서 데이터를 조회한 뒤 `<component_id>`(스네이크 케이스) 도구로 전달합니다.
    - `manifest.ts`에서 `prepare`와 `execute`를 생략하면 **Presenter 모드**로 동작해 입력 데이터가 `uiPayload`로 그대로 전달됩니다.
 2. **Action-Out (UI 선택/입력 결과 회수)**:
    - `view/App.tsx`에서 `useAgentUiBridge`의 `submitAction(actionId, payload, note)`를 호출합니다.
    - 런타임의 `submit_ui_action` 도구가 해당 결과를 `SessionStore.lastAction`에 기록하고 모델 컨텍스트에 구조화된 JSON으로 동기화합니다.
-   - 에이전트는 동기화된 컨텍스트 또는 `get_ui_session_state`로 `lastAction`을 읽어 다음 MCP 도구(예: PR 생성, 이슈 업데이트, 배포 실행)로 자연스럽게 이어갑니다.
+   - 에이전트는 동기화된 컨텍스트 또는 `ui_state`로 `lastAction`을 읽어 다음 MCP 도구(예: PR 생성, 이슈 업데이트, 배포 실행)로 자연스럽게 이어갑니다.
 
 ---
 

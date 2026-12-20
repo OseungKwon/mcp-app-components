@@ -12,7 +12,7 @@ An MCP server and component runtime built on `@modelcontextprotocol/ext-apps` (M
 
 ## Features
 
-### 1. Declarative UI (`render_ui`)
+### 1. Declarative UI (`view`)
 Render dashboards directly from JSON without building a React app. Supports 8 block types: `chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, and `form`.
 
 ```json
@@ -49,22 +49,22 @@ Every component implementing `toUiDocument` works across GUI and terminal hosts 
 
 ## Tools & optional presets
 
-By default, only the generic core tools (`render_ui`, `open_component_manager`, `get_ui_session_state`) are exposed to keep tool schemas minimal. Domain components are **opt-in presets** you enable from Component Manager, via `--with`/`--all`, or with `npm run add:component`.
+By default, only the generic core tools (`view`, `settings`, `ui_state`) are exposed to keep tool schemas minimal. Domain components are **opt-in presets** you enable from Settings, via `--with`/`--all`, or with `npm run add:component`.
 
 | Tool | Mode | Default | What it does |
 |---|---|---|---|
-| `render_ui` | Declarative | **Enabled** | Renders dashboards from 8 block types (`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`) |
-| `open_component_manager` | Manager | **Enabled** | Browses components, previews GUI/terminal output, toggles presets, requests edits, and deletes custom components |
-| `get_ui_session_state` | Utility | **Enabled** | Reads the latest masked UI session snapshot |
-| `open_command_reviewer` | Executor | Opt-in (`command-reviewer`) | Analyzes risk, side effects, diff, and rollback for any CLI/shell command (`git`, `kubectl`, `docker`, `terraform`, `aws`, `rm`, etc.) before 1-time approved execution |
+| `view` | Declarative | **Enabled** | Renders charts, tables, cards, code, diffs, and forms from 8 block types (`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`) |
+| `settings` | Manager | **Enabled** | Browses components, previews GUI/terminal output, toggles presets, requests edits, and deletes custom components |
+| `ui_state` | Utility | **Enabled** | Reads the latest masked UI session snapshot |
+| `command_review` | Executor | Opt-in (`command-reviewer`) | Analyzes risk, side effects, diff, and rollback for any CLI/shell command (`git`, `kubectl`, `docker`, `terraform`, `aws`, `rm`, etc.) before 1-time approved execution |
 
 ### Example prompts
 
 | Prompt in your agent app | Tool triggered | What happens |
 |---|---|---|
-| *"Review `kubectl rollout restart deployment/api -n production` before running"* | `open_command_reviewer` | Analyzes risk level, masks secrets, infers rollback, shows diff, and gates 1-time execution |
-| *"Open component manager to preview and toggle presets"* | `open_component_manager` | Lists presets/custom components with GUI & terminal previews and inline enable/disable |
-| *"Show checkout-api APM latency and error rate for the last 1h"* | `render_ui` | Renders `chart` + `kv` + `table` + `code` blocks with no custom build (see [datadog-ui example skill](./examples/skills/datadog-ui/SKILL.md)) |
+| *"Review `kubectl rollout restart deployment/api -n production` before running"* | `command_review` | Analyzes risk level, masks secrets, infers rollback, shows diff, and gates 1-time execution |
+| *"Open settings to preview and toggle presets"* | `settings` | Lists presets/custom components with GUI & terminal previews and inline enable/disable |
+| *"Show checkout-api APM latency and error rate for the last 1h"* | `view` | Renders `chart` + `kv` + `table` + `code` blocks with no custom build (see [datadog-ui example skill](./examples/skills/datadog-ui/SKILL.md)) |
 
 ## Setup
 
@@ -74,7 +74,7 @@ npm run build
 npm test
 ```
 
-Add the server to your MCP client config (Claude Desktop, Cursor, Antigravity, etc.). Pass `--with <ids>` or `--all` to enable optional presets (or leave args bare to start with `render_ui` only):
+Add the server to your MCP client config (Claude Desktop, Cursor, Antigravity, etc.). Pass `--with <ids>` or `--all` to enable optional presets (or leave args bare to start with `view` + `settings` only):
 
 ```json
 {

@@ -87,10 +87,16 @@ async function fileExists(targetPath: string): Promise<boolean> {
   }
 }
 
-function buildFallbackPreview(id: string, title: string, description: string, mode: 'presenter' | 'executor'): UiDocument {
+function buildFallbackPreview(
+  id: string,
+  toolName: string,
+  title: string,
+  description: string,
+  mode: 'presenter' | 'executor',
+): UiDocument {
   return {
     title,
-    subtitle: `open_${id.replace(/-/g, '_')} · ${mode}`,
+    subtitle: `${toolName} · ${mode}`,
     status: 'info',
     blocks: [
       {
@@ -104,7 +110,7 @@ function buildFallbackPreview(id: string, title: string, description: string, mo
         title: '메타데이터',
         items: [
           { key: 'ID', value: id },
-          { key: '도구명', value: `open_${id.replace(/-/g, '_')}` },
+          { key: '도구명', value: toolName },
           { key: '실행 모드', value: mode },
         ],
       },
@@ -142,6 +148,7 @@ export async function inspectComponentCatalog(options?: {
     const hasBuiltUi = await fileExists(builtUiPath);
 
     let id = folder;
+    let toolName = folder.replace(/-/g, '_');
     let title = folder;
     let description = '';
     let mode: 'presenter' | 'executor' = 'presenter';
@@ -156,6 +163,7 @@ export async function inspectComponentCatalog(options?: {
         const def = mod.default;
         if (def && typeof def === 'object') {
           id = def.id ?? folder;
+          toolName = def.toolName ?? id.replace(/-/g, '_');
           title = def.title ?? folder;
           description = def.description ?? '';
           mode = def.prepare || def.execute ? 'executor' : 'presenter';
@@ -171,13 +179,13 @@ export async function inspectComponentCatalog(options?: {
     }
 
     const sample = PRESET_SAMPLES[id];
-    const previewDocument = sample?.document ?? buildFallbackPreview(id, title, description, mode);
-    const samplePrompt = sample?.samplePrompt ?? `${title}(open_${id.replace(/-/g, '_')})로 샘플 데이터를 보여줘`;
+    const previewDocument = sample?.document ?? buildFallbackPreview(id, toolName, title, description, mode);
+    const samplePrompt = sample?.samplePrompt ?? `${title}(${toolName})로 샘플 데이터를 보여줘`;
     const enabled = enabledSelection === 'all' || Boolean(enabledSet?.has(id) || enabledSet?.has(folder));
 
     items.push({
       id,
-      toolName: `open_${id.replace(/-/g, '_')}`,
+      toolName,
       title,
       description,
       mode,

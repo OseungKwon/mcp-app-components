@@ -67,6 +67,8 @@ export interface ComponentDefinition<
   TUiPayload = unknown,
 > {
   id: string;
+  /** MCP 도구명 커스텀 지정 (생략 시 id의 하이픈을 언더스코어로 변환한 이름 사용) */
+  toolName?: string;
   title: string;
   description: string;
   inputSchema: z.ZodType<TInput, z.ZodTypeDef, unknown>;
