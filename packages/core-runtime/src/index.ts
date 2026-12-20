@@ -1,6 +1,7 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   loadComponentsFromDisk,
+  resolveEnabledComponents,
   watchComponentsDirectory,
 } from './component-loader.js';
 import { createAgentUiRuntimeServer } from './server.js';
@@ -18,7 +19,8 @@ export * from './security/network-guard.js';
 export * from './server.js';
 
 async function main() {
-  const initialComponents = await loadComponentsFromDisk();
+  const enabledIds = await resolveEnabledComponents();
+  const initialComponents = await loadComponentsFromDisk({ enabledIds });
   const { server, syncComponents } = createAgentUiRuntimeServer(initialComponents);
   const transport = new StdioServerTransport();
   await server.connect(transport);
@@ -33,16 +35,17 @@ async function main() {
     }
     reloading = true;
     try {
-      const next = await loadComponentsFromDisk({ cacheBust: true });
+      const nextEnabledIds = await resolveEnabledComponents();
+      const next = await loadComponentsFromDisk({ cacheBust: true, enabledIds: nextEnabledIds });
       const diff = syncComponents(next);
       if (diff.added.length > 0 || diff.updated.length > 0 || diff.removed.length > 0) {
         process.stderr.write(
-          `[agent-ui-runtime] hot-reloaded components (added=${diff.added.join(',') || '-'}, updated=${diff.updated.join(',') || '-'}, removed=${diff.removed.join(',') || '-'})\n`,
+          `[mcp-app-components] hot-reloaded components (added=${diff.added.join(',') || '-'}, updated=${diff.updated.join(',') || '-'}, removed=${diff.removed.join(',') || '-'})\n`,
         );
       }
     } catch (err) {
       process.stderr.write(
-        `[agent-ui-runtime] hot-reload skipped (build in progress or error): ${err instanceof Error ? err.message : String(err)}\n`,
+        `[mcp-app-components] hot-reload skipped (build in progress or error): ${err instanceof Error ? err.message : String(err)}\n`,
       );
     } finally {
       reloading = false;

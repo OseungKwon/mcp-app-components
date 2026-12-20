@@ -12,6 +12,23 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const componentsDir = path.join(rootDir, 'packages', 'components');
+const configPath = process.env.MCP_APP_COMPONENTS_CONFIG || path.join(rootDir, 'mcp-app-components.json');
+
+async function readEnabledSet() {
+  try {
+    const raw = await fs.readFile(configPath, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed.enabled)) {
+      if (parsed.enabled.includes('*') || parsed.enabled.includes('all')) {
+        return 'all';
+      }
+      return new Set(parsed.enabled.filter((v) => typeof v === 'string'));
+    }
+  } catch {
+    // 설정 파일 없음 → 기본 비활성(Opt-in)
+  }
+  return new Set();
+}
 
 const DECLARATIVE_BLOCKS = [
   { type: 'chart', summary: '시계열/메트릭 라인 차트 (TUI Braille 지원)' },
@@ -35,6 +52,7 @@ async function fileExists(targetPath) {
 
 async function inspectComponents() {
   const entries = await fs.readdir(componentsDir, { withFileTypes: true });
+  const enabledSet = await readEnabledSet();
   const results = [];
 
   for (const entry of entries) {
@@ -83,6 +101,7 @@ async function inspectComponents() {
       title,
       mode,
       tuiSupport,
+      enabled: enabledSet === 'all' || enabledSet.has(id) || enabledSet.has(folder),
       built: hasBuiltServer && hasBuiltUi,
       hasEntrypoints,
       description,
@@ -127,16 +146,17 @@ async function main() {
     return;
   }
 
-  const header = `  ${pad('TOOL', 26)} ${pad('MODE', 11)} ${pad('TUI', 14)} ${pad('BUILD', 8)} TITLE`;
+  const header = `  ${pad('ID', 20)} ${pad('STATE', 10)} ${pad('MODE', 11)} ${pad('TUI', 14)} ${pad('BUILD', 8)} TITLE`;
   console.log(header);
   console.log('  ' + '-'.repeat(header.length - 2));
   for (const c of components) {
+    const state = c.enabled ? 'enabled' : 'available';
     const status = c.built ? 'ready' : 'pending';
     console.log(
-      `  ${pad(c.toolName, 26)} ${pad(c.mode, 11)} ${pad(c.tuiSupport, 14)} ${pad(status, 8)} ${c.title}`,
+      `  ${pad(c.id, 20)} ${pad(state, 10)} ${pad(c.mode, 11)} ${pad(c.tuiSupport, 14)} ${pad(status, 8)} ${c.title}`,
     );
   }
-  console.log('');
+  console.log('\n  * 활성화: npm run add:component -- <id>  |  비활성화: npm run remove:component -- <id>\n');
 }
 
 main().catch((err) => {

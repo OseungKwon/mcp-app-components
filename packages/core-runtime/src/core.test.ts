@@ -151,3 +151,34 @@ test('SessionStore uses composite key (componentId, sessionId)', () => {
   assert.deepEqual(store.get('curl-viewer', 'shared')?.summary, { a: 1 });
   assert.deepEqual(store.get('aws-cli-reviewer', 'shared')?.summary, { b: 2 });
 });
+
+test('resolveEnabledComponents defaults to opt-in empty and respects CLI/env/config', async () => {
+  const { resolveEnabledComponents } = await import('./component-loader.js');
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-app-components-cfg-'));
+  const missingConfig = path.join(tmpDir, 'missing.json');
+  const validConfig = path.join(tmpDir, 'mcp-app-components.json');
+  await fs.writeFile(validConfig, JSON.stringify({ enabled: ['curl-viewer', 'pr-reviewer'] }), 'utf-8');
+
+  try {
+    assert.deepEqual(await resolveEnabledComponents({ argv: [], env: {}, configPath: missingConfig }), []);
+    assert.deepEqual(
+      await resolveEnabledComponents({ argv: [], env: {}, configPath: validConfig }),
+      ['curl-viewer', 'pr-reviewer'],
+    );
+    assert.deepEqual(
+      await resolveEnabledComponents({ argv: ['--with', 'sql-result-viewer'], env: {}, configPath: validConfig }),
+      ['sql-result-viewer'],
+    );
+    assert.equal(await resolveEnabledComponents({ argv: ['--all'], env: {}, configPath: missingConfig }), 'all');
+    assert.deepEqual(
+      await resolveEnabledComponents({ argv: [], env: { MCP_APP_COMPONENTS: 'aws-cli-reviewer' }, configPath: missingConfig }),
+      ['aws-cli-reviewer'],
+    );
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
