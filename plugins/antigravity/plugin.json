@@ -1,0 +1,4 @@
+{
+  "name": "mcp-app-components",
+  "description": "MCP App Components — 선언형 UI(render_ui), Component Manager, 선택형 프리셋(command-reviewer 등) 및 2단계 승인 게이트"
+}
