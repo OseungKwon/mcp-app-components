@@ -1,0 +1,504 @@
+/*
+ * @agent-ui/ui-kit — shadcn/ui 기반 디자인 시스템 (Zinc Neutral + MCP Apps 호스트 테마 연동)
+ * - 라이트/다크 모드는 호스트 변수(--color-*) → [data-theme] → prefers-color-scheme 순으로 자동 대응
+ * - 기존 --ui-* 변수는 모두 하위 호환 alias로 유지
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* shadcn/ui semantic tokens (Light — Zinc Neutral) */
+  --background: var(--color-background-primary, #ffffff);
+  --foreground: var(--color-text-primary, #09090b);
+  --card: var(--color-background-secondary, #ffffff);
+  --card-foreground: var(--color-text-primary, #09090b);
+  --muted: var(--color-background-tertiary, #f4f4f5);
+  --muted-foreground: var(--color-text-secondary, #71717a);
+  --accent: var(--color-background-tertiary, #f4f4f5);
+  --accent-foreground: var(--color-text-primary, #18181b);
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --secondary: var(--color-background-tertiary, #f4f4f5);
+  --secondary-foreground: var(--color-text-primary, #18181b);
+  --border: var(--color-border-primary, #e4e4e7);
+  --input: var(--color-border-primary, #e4e4e7);
+  --ring: #18181b;
+  --destructive: var(--color-text-danger, #dc2626);
+  --destructive-foreground: #fafafa;
+  --destructive-soft: var(--color-background-danger, rgba(220, 38, 38, 0.1));
+  --success: var(--color-text-success, #16a34a);
+  --success-soft: var(--color-background-success, rgba(22, 163, 74, 0.12));
+  --warning: var(--color-text-warning, #d97706);
+  --warning-soft: var(--color-background-warning, rgba(217, 119, 6, 0.12));
+  --info: #27272a;
+  --info-soft: rgba(24, 24, 27, 0.08);
+
+  /* Radii & Typography */
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-full: 9999px;
+  --font-sans-ui: var(--font-sans, "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  --font-mono-ui: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Legacy --ui-* aliases (하위 호환 유지) */
+  --ui-bg: var(--background);
+  --ui-surface: var(--card);
+  --ui-surface-2: var(--muted);
+  --ui-border: var(--border);
+  --ui-text: var(--foreground);
+  --ui-muted: var(--muted-foreground);
+  --ui-accent: var(--primary);
+  --ui-accent-hover: #27272a;
+  --ui-ok: var(--success);
+  --ui-ok-bg: var(--success-soft);
+  --ui-warn: var(--warning);
+  --ui-warn-bg: var(--warning-soft);
+  --ui-danger: var(--destructive);
+  --ui-danger-bg: var(--destructive-soft);
+  --ui-font: var(--font-sans-ui);
+  --ui-mono: var(--font-mono-ui);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: var(--color-background-primary, #09090b);
+    --foreground: var(--color-text-primary, #fafafa);
+    --card: var(--color-background-secondary, #0f0f12);
+    --card-foreground: var(--color-text-primary, #fafafa);
+    --muted: var(--color-background-tertiary, #18181b);
+    --muted-foreground: var(--color-text-secondary, #a1a1aa);
+    --accent: var(--color-background-tertiary, #27272a);
+    --accent-foreground: var(--color-text-primary, #fafafa);
+    --primary: #fafafa;
+    --primary-foreground: #18181b;
+    --secondary: #27272a;
+    --secondary-foreground: #fafafa;
+    --border: var(--color-border-primary, #27272a);
+    --input: var(--color-border-primary, #27272a);
+    --ring: #d4d4d8;
+    --destructive: var(--color-text-danger, #f87171);
+    --destructive-foreground: #09090b;
+    --destructive-soft: var(--color-background-danger, rgba(239, 68, 68, 0.16));
+    --success: var(--color-text-success, #4ade80);
+    --success-soft: var(--color-background-success, rgba(34, 197, 94, 0.16));
+    --warning: var(--color-text-warning, #fbbf24);
+    --warning-soft: var(--color-background-warning, rgba(245, 158, 11, 0.16));
+    --info: #e4e4e7;
+    --info-soft: rgba(250, 250, 250, 0.1);
+    --ui-accent-hover: #e4e4e7;
+  }
+}
+
+:root[data-theme="dark"] {
+  --background: var(--color-background-primary, #09090b);
+  --foreground: var(--color-text-primary, #fafafa);
+  --card: var(--color-background-secondary, #0f0f12);
+  --card-foreground: var(--color-text-primary, #fafafa);
+  --muted: var(--color-background-tertiary, #18181b);
+  --muted-foreground: var(--color-text-secondary, #a1a1aa);
+  --accent: var(--color-background-tertiary, #27272a);
+  --accent-foreground: var(--color-text-primary, #fafafa);
+  --primary: #fafafa;
+  --primary-foreground: #18181b;
+  --secondary: #27272a;
+  --secondary-foreground: #fafafa;
+  --border: var(--color-border-primary, #27272a);
+  --input: var(--color-border-primary, #27272a);
+  --ring: #d4d4d8;
+  --destructive: var(--color-text-danger, #f87171);
+  --destructive-foreground: #09090b;
+  --destructive-soft: var(--color-background-danger, rgba(239, 68, 68, 0.16));
+  --success: var(--color-text-success, #4ade80);
+  --success-soft: var(--color-background-success, rgba(34, 197, 94, 0.16));
+  --warning: var(--color-text-warning, #fbbf24);
+  --warning-soft: var(--color-background-warning, rgba(245, 158, 11, 0.16));
+  --info: #e4e4e7;
+  --info-soft: rgba(250, 250, 250, 0.1);
+  --ui-accent-hover: #e4e4e7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Layout Shell */
+.ui-shell {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ui-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ui-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--foreground);
+}
+
+.ui-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.ui-separator {
+  height: 1px;
+  width: 100%;
+  background: var(--border);
+  border: 0;
+  margin: 0;
+}
+
+/* Card (shadcn Card) */
+.ui-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.ui-card-header {
+  padding: 12px 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ui-card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.ui-card-description {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.ui-card-content {
+  padding: 12px;
+}
+
+.ui-card-footer {
+  padding: 0 12px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Button (shadcn Button) */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans-ui);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.ui-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.ui-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.ui-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ui-btn-sm {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.ui-btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ui-btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ui-btn-secondary {
+  background: var(--secondary);
+  border-color: transparent;
+  color: var(--secondary-foreground);
+}
+
+.ui-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted-foreground);
+}
+
+.ui-btn-ghost:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.ui-btn-danger {
+  background: var(--destructive-soft);
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+
+.ui-btn-danger:hover:not(:disabled) {
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}
+
+/* Inputs (shadcn Input / Select / Textarea) */
+.ui-input,
+.ui-select,
+.ui-textarea {
+  border: 1px solid var(--input);
+  background: var(--background);
+  color: var(--foreground);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 12px;
+  font-family: var(--font-sans-ui);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.ui-input,
+.ui-select {
+  height: 30px;
+}
+
+.ui-textarea {
+  min-height: 72px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.ui-input::placeholder,
+.ui-textarea::placeholder {
+  color: var(--muted-foreground);
+}
+
+.ui-input:focus-visible,
+.ui-select:focus-visible,
+.ui-textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.ui-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--foreground);
+  margin-bottom: 4px;
+}
+
+/* Badges (shadcn Badge) */
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  white-space: nowrap;
+}
+
+.ui-badge-outline {
+  background: transparent;
+  color: var(--foreground);
+}
+
+.ui-badge-verified,
+.ui-badge-success {
+  border-color: transparent;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.ui-badge-derived,
+.ui-badge-info {
+  border-color: transparent;
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.ui-badge-estimated,
+.ui-badge-warning {
+  border-color: transparent;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.ui-badge-destructive {
+  border-color: transparent;
+  background: var(--destructive-soft);
+  color: var(--destructive);
+}
+
+.ui-badge-unavailable {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  border-color: var(--border);
+}
+
+/* Tabs (shadcn Tabs) */
+.ui-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.ui-tab {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans-ui);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ui-tab[data-active="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Data Table (shadcn Table) */
+.ui-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-table thead th {
+  text-align: left;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.ui-table tbody td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.ui-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ui-table tbody tr:hover {
+  background: var(--muted);
+}
+
+/* Empty State & Code */
+.ui-empty {
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.ui-mono {
+  font-family: var(--font-mono-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-code {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  font-family: var(--font-mono-ui);
+  font-size: 12px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* CodeMirror */
+.cm-editor {
+  border: 1px solid var(--input);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  font-family: var(--font-mono-ui);
+  font-size: 12px;
+}
+
+.cm-editor.cm-focused {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}

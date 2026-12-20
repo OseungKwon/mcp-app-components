@@ -1,0 +1,643 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ElicitRequestSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+import { loadComponentsFromDisk } from './component-loader.js';
+import { createAgentUiRuntimeServer } from './server.js';
+import type { AnyComponentDefinition } from './types.js';
+
+// 테스트가 사용자의 실제 실행 중인 터미널 오버레이 포인터 파일에 연결되지 않도록 격리
+process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY = '1';
+
+async function connectTestPair(clientCaps: Record<string, unknown>) {
+  const components = await loadComponentsFromDisk();
+  const runtime = createAgentUiRuntimeServer(components);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+
+  const client = new Client(
+    { name: 'test-mcp-host', version: '1.0.0' },
+    { capabilities: clientCaps as never },
+  );
+
+  await Promise.all([
+    runtime.server.connect(serverTransport),
+    client.connect(clientTransport),
+  ]);
+
+  return {
+    client,
+    runtime,
+    close: async () => {
+      await client.close();
+      await runtime.server.close();
+    },
+  };
+}
+
+test('E2E GUI host: capability negotiation, tools/resources, approval gate, and session sync', async () => {
+  const pair = await connectTestPair({
+    extensions: {
+      'io.modelcontextprotocol/ui': {
+        mimeTypes: [RESOURCE_MIME_TYPE],
+      },
+    },
+  });
+
+  try {
+    const toolsResp = await pair.client.listTools();
+    const byName = new Map(toolsResp.tools.map((t) => [t.name, t]));
+
+    assert.ok(byName.has('open_curl_viewer'));
+    assert.ok(byName.has('open_aws_cli_reviewer'));
+    assert.ok(byName.has('approve_action_plan'));
+    assert.ok(byName.has('cancel_action_plan'));
+    assert.ok(byName.has('get_ui_payload'));
+    assert.ok(byName.has('get_ui_session_state'));
+
+    // LLM 입력 스키마에 confirmed 및 openInBrowser 플래그가 없어야 함
+    for (const toolName of ['open_curl_viewer', 'open_aws_cli_reviewer']) {
+      const props = (byName.get(toolName)?.inputSchema.properties ?? {}) as Record<string, unknown>;
+      assert.equal('confirmed' in props, false, `${toolName} must not expose confirmed`);
+      assert.equal('openInBrowser' in props, false, `${toolName} must not expose openInBrowser`);
+    }
+
+    // UI 전용 도구 visibility 확인
+    assert.deepEqual(
+      (byName.get('approve_action_plan')?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility,
+      ['app'],
+    );
+    assert.deepEqual(
+      (byName.get('cancel_action_plan')?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility,
+      ['app'],
+    );
+
+    // ui:// 리소스 반환 확인
+    const res = await pair.client.readResource({ uri: 'ui://aws-cli-reviewer/view.html' });
+    assert.equal(res.contents[0]?.mimeType, RESOURCE_MIME_TYPE);
+    assert.ok(typeof res.contents[0]?.text === 'string' && res.contents[0].text.includes('<!doctype html>'));
+
+    // 1단계: AWS 변경 제안 → 승인 대기
+    const proposeRes = await pair.client.callTool({
+      name: 'open_aws_cli_reviewer',
+      arguments: {
+        service: 'ec2',
+        operation: 'stop-instances',
+        resourceId: 'i-0test123',
+        region: 'ap-northeast-2',
+        sessionId: 'e2e-aws-1',
+      },
+    });
+    const structured = proposeRes.structuredContent as {
+      status: string;
+      planId: string;
+      riskLevel: string;
+    };
+    const metaPayload = (proposeRes._meta as {
+      agentUiPayload?: {
+        pendingPlan?: { planId: string; planHash: string; reviewCard: { rollback?: { value: string | null } } };
+      };
+    }).agentUiPayload;
+
+    assert.equal(structured.status, 'pending_approval');
+    assert.equal(structured.riskLevel, 'high');
+    assert.ok(metaPayload?.pendingPlan?.planHash.startsWith('sha256:'));
+    assert.ok(metaPayload?.pendingPlan?.reviewCard.rollback?.value?.includes('start-instances'));
+
+    const { planId, planHash } = metaPayload!.pendingPlan!;
+
+    // 2단계: 위조된 planHash 차단
+    const tampered = await pair.client.callTool({
+      name: 'approve_action_plan',
+      arguments: { planId, planHash: 'sha256:deadbeef' },
+    });
+    assert.equal(tampered.isError, true);
+
+    // 3단계: 정상 1회 승인 실행
+    const approved = await pair.client.callTool({
+      name: 'approve_action_plan',
+      arguments: { planId, planHash },
+    });
+    assert.equal(approved.isError, undefined);
+    assert.equal((approved.structuredContent as { executed: boolean }).executed, true);
+
+    // 4단계: 동일 계획 중복 실행 차단
+    const replay = await pair.client.callTool({
+      name: 'approve_action_plan',
+      arguments: { planId, planHash },
+    });
+    assert.equal(replay.isError, true);
+
+    // 5단계: get_ui_session_state 역동기화 확인
+    const stateRes = await pair.client.callTool({
+      name: 'get_ui_session_state',
+      arguments: { componentId: 'aws-cli-reviewer', sessionId: 'e2e-aws-1' },
+    });
+    const stateText = (stateRes.content as Array<{ text: string }>)[0]?.text ?? '';
+    const parsedState = JSON.parse(stateText) as { status: string; summary: { executed: boolean } };
+    assert.equal(parsedState.status, 'completed');
+    assert.equal(parsedState.summary.executed, true);
+  } finally {
+    await pair.close();
+  }
+});
+
+test('E2E CLI host (no UI, no elicitation): returns Unicode terminal card fallback', async () => {
+  const pair = await connectTestPair({});
+  try {
+    const res = await pair.client.callTool({
+      name: 'open_aws_cli_reviewer',
+      arguments: {
+        service: 'ec2',
+        operation: 'terminate-instances',
+        resourceId: 'i-0danger',
+        region: 'ap-northeast-2',
+      },
+    });
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('╭─ [CRITICAL] AWS CLI Reviewer · 사용자 승인 대기'));
+    assert.ok(text.includes('자동 롤백 불가'));
+    assert.ok(text.includes('agent-ui-overlay'));
+    assert.equal(/\u001b\[/.test(text), false);
+  } finally {
+    await pair.close();
+  }
+});
+
+test('E2E CLI host with MCP Elicitation: accept (confirm=true) executes plan in one turn', async () => {
+  const pair = await connectTestPair({
+    elicitation: { form: {} },
+  });
+  let receivedMessage = '';
+  pair.client.setRequestHandler(ElicitRequestSchema, async (req) => {
+    receivedMessage = req.params.message;
+    return {
+      action: 'accept',
+      content: { confirm: true },
+    };
+  });
+
+  try {
+    const res = await pair.client.callTool({
+      name: 'open_aws_cli_reviewer',
+      arguments: {
+        service: 'ec2',
+        operation: 'stop-instances',
+        resourceId: 'i-0elicit-ok',
+        region: 'ap-northeast-2',
+        sessionId: 'e2e-elicit-ok',
+      },
+    });
+
+    assert.ok(receivedMessage.includes('╭─ [HIGH] AWS CLI Reviewer · 사용자 승인 대기'));
+    assert.ok(receivedMessage.includes('aws ec2 stop-instances'));
+
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('[EXECUTED] AWS CLI Reviewer'));
+    assert.equal((res.structuredContent as { executed: boolean }).executed, true);
+
+    const stateRes = await pair.client.callTool({
+      name: 'get_ui_session_state',
+      arguments: { componentId: 'aws-cli-reviewer', sessionId: 'e2e-elicit-ok' },
+    });
+    const parsed = JSON.parse((stateRes.content as Array<{ text: string }>)[0]?.text ?? '{}') as {
+      status: string;
+      summary: { executed: boolean };
+    };
+    assert.equal(parsed.status, 'completed');
+    assert.equal(parsed.summary.executed, true);
+  } finally {
+    await pair.close();
+  }
+});
+
+test('E2E CLI host with MCP Elicitation: decline or confirm=false cancels plan safely', async () => {
+  const pair = await connectTestPair({
+    elicitation: { form: {} },
+  });
+  pair.client.setRequestHandler(ElicitRequestSchema, async () => ({
+    action: 'accept',
+    content: { confirm: false, reason: '대상 인스턴스 재확인 필요' },
+  }));
+
+  try {
+    const res = await pair.client.callTool({
+      name: 'open_aws_cli_reviewer',
+      arguments: {
+        service: 'ec2',
+        operation: 'terminate-instances',
+        resourceId: 'i-0elicit-cancel',
+        region: 'ap-northeast-2',
+        sessionId: 'e2e-elicit-cancel',
+      },
+    });
+
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('[CANCELLED] aws-cli-reviewer · 실행 취소됨'));
+    assert.ok(text.includes('대상 인스턴스 재확인 필요'));
+    assert.equal((res.structuredContent as { status: string }).status, 'cancelled');
+
+    const stateRes = await pair.client.callTool({
+      name: 'get_ui_session_state',
+      arguments: { componentId: 'aws-cli-reviewer', sessionId: 'e2e-elicit-cancel' },
+    });
+    const parsed = JSON.parse((stateRes.content as Array<{ text: string }>)[0]?.text ?? '{}') as {
+      status: string;
+    };
+    assert.equal(parsed.status, 'cancelled');
+  } finally {
+    await pair.close();
+  }
+});
+
+test('E2E CLI host with MCP Elicitation: error falls back to pending approval card', async () => {
+  const pair = await connectTestPair({
+    elicitation: { form: {} },
+  });
+  pair.client.setRequestHandler(ElicitRequestSchema, async () => {
+    throw new Error('host elicitation unavailable');
+  });
+
+  try {
+    const res = await pair.client.callTool({
+      name: 'open_aws_cli_reviewer',
+      arguments: {
+        service: 'ec2',
+        operation: 'stop-instances',
+        resourceId: 'i-0elicit-fallback',
+        region: 'ap-northeast-2',
+      },
+    });
+
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.equal((res.structuredContent as { status: string }).status, 'pending_approval');
+    assert.ok(text.includes('╭─ [HIGH] AWS CLI Reviewer · 사용자 승인 대기'));
+    assert.ok(text.includes('agent-ui-overlay'));
+  } finally {
+    await pair.close();
+  }
+});
+
+test('E2E GUI host with both UI and Elicitation: prioritizes MCP Apps UI over Elicitation', async () => {
+  const pair = await connectTestPair({
+    elicitation: { form: {} },
+    extensions: {
+      'io.modelcontextprotocol/ui': {
+        mimeTypes: [RESOURCE_MIME_TYPE],
+      },
+    },
+  });
+  let elicitCalled = false;
+  pair.client.setRequestHandler(ElicitRequestSchema, async () => {
+    elicitCalled = true;
+    return { action: 'accept', content: { confirm: true } };
+  });
+
+  try {
+    const res = await pair.client.callTool({
+      name: 'open_aws_cli_reviewer',
+      arguments: {
+        service: 'ec2',
+        operation: 'stop-instances',
+        resourceId: 'i-0gui-priority',
+        region: 'ap-northeast-2',
+      },
+    });
+    assert.equal(elicitCalled, false);
+    assert.equal((res.structuredContent as { status: string }).status, 'pending_approval');
+  } finally {
+    await pair.close();
+  }
+});
+
+test('E2E Antigravity entrypoints: empty {} launch returns default view without error', async () => {
+  const pair = await connectTestPair({
+    extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [RESOURCE_MIME_TYPE] } },
+  });
+  try {
+    const toolsResp = await pair.client.listTools();
+    const curlTool = toolsResp.tools.find((t) => t.name === 'open_curl_viewer');
+    const agyMeta = (curlTool?._meta as Record<string, unknown> | undefined)?.[
+      'com.google.antigravity/ui'
+    ] as { entrypoints?: Array<{ type: string }> } | undefined;
+    assert.ok(agyMeta?.entrypoints?.some((e) => e.type === 'aux_pane'));
+    assert.ok(agyMeta?.entrypoints?.some((e) => e.type === 'global'));
+
+    const emptyCurl = await pair.client.callTool({ name: 'open_curl_viewer', arguments: {} });
+    assert.equal(emptyCurl.isError, undefined);
+    assert.equal((emptyCurl.structuredContent as { status: string }).status, 'empty');
+
+    const emptyAws = await pair.client.callTool({ name: 'open_aws_cli_reviewer', arguments: {} });
+    assert.equal(emptyAws.isError, undefined);
+    assert.equal((emptyAws.structuredContent as { status: string }).status, 'empty');
+  } finally {
+    await pair.close();
+  }
+});
+
+test('E2E CLI host with AGENT_UI_OVERLAY_SOCK: approves plan via single-terminal TUI IPC', async () => {
+  const sockPath = path.join(os.tmpdir(), `agent-ui-e2e-overlay-${process.pid}-${Date.now()}.sock`);
+  let receivedTitle = '';
+
+  const ipcServer = net.createServer((socket) => {
+    let buf = '';
+    socket.setEncoding('utf-8');
+    socket.on('data', (chunk) => {
+      buf += chunk;
+      const nl = buf.indexOf('\n');
+      if (nl === -1) return;
+      const req = JSON.parse(buf.slice(0, nl)) as {
+        session: { title: string; pendingPlan?: { planId: string; planHash: string } };
+      };
+      receivedTitle = req.session.title;
+      const plan = req.session.pendingPlan!;
+      socket.end(
+        `${JSON.stringify({ decision: { action: 'approve', planId: plan.planId, planHash: plan.planHash } })}\n`,
+      );
+    });
+  });
+
+  await new Promise<void>((resolve) => ipcServer.listen(sockPath, () => resolve()));
+  const prevSock = process.env.AGENT_UI_OVERLAY_SOCK;
+  const prevDisable = process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY;
+  delete process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY;
+  process.env.AGENT_UI_OVERLAY_SOCK = sockPath;
+
+  const pair = await connectTestPair({});
+  try {
+    const res = await pair.client.callTool({
+      name: 'open_aws_cli_reviewer',
+      arguments: {
+        service: 'ec2',
+        operation: 'stop-instances',
+        resourceId: 'i-0overlay-ok',
+        region: 'ap-northeast-2',
+        sessionId: 'e2e-overlay-1',
+      },
+    });
+    assert.equal(receivedTitle, 'AWS CLI Reviewer');
+    assert.equal((res.structuredContent as { executed: boolean }).executed, true);
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('[EXECUTED] AWS CLI Reviewer'));
+  } finally {
+    if (prevSock === undefined) delete process.env.AGENT_UI_OVERLAY_SOCK;
+    else process.env.AGENT_UI_OVERLAY_SOCK = prevSock;
+    if (prevDisable === undefined) delete process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY;
+    else process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY = prevDisable;
+    await pair.close();
+    await new Promise<void>((resolve) => ipcServer.close(() => resolve()));
+    try {
+      fs.unlinkSync(sockPath);
+    } catch {
+      // ignore
+    }
+  }
+});
+
+test('E2E render_ui: works across GUI host, CLI Unicode card fallback, and CLI TUI overlay IPC', async () => {
+  const sampleDoc = {
+    title: 'Datadog · checkout-api APM',
+    subtitle: 'last 1h · prod',
+    status: 'warn' as const,
+    tags: [{ label: 'datadog', tone: 'purple' as const }],
+    meta: [{ key: 'Service', value: 'checkout-api' }],
+    blocks: [
+      {
+        type: 'chart' as const,
+        title: 'apm/latency_ms',
+        unit: 'ms',
+        series: [{ label: 'p99', color: 'red' as const, values: [180, 260, 410, 340] }],
+      },
+      {
+        type: 'table' as const,
+        title: 'Slow Endpoints',
+        columns: ['Endpoint', 'P99'],
+        rows: [['POST /v1/checkout/confirm', '410ms']],
+      },
+    ],
+  };
+
+  // 1) GUI host
+  const guiPair = await connectTestPair({
+    extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [RESOURCE_MIME_TYPE] } },
+  });
+  try {
+    const tools = await guiPair.client.listTools();
+    assert.ok(tools.tools.some((t) => t.name === 'render_ui'));
+
+    const res = await guiPair.client.callTool({ name: 'render_ui', arguments: sampleDoc });
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('[WARN] Datadog · checkout-api APM'));
+    const meta = res._meta as {
+      ui?: { resourceUri?: string };
+      agentUiPayload?: { componentId?: string; uiPayload?: { document?: { title?: string } } };
+    };
+    assert.equal(meta?.ui?.resourceUri, 'ui://universal/view.html');
+    assert.equal(meta?.agentUiPayload?.componentId, 'universal');
+    assert.equal(meta?.agentUiPayload?.uiPayload?.document?.title, 'Datadog · checkout-api APM');
+
+    const htmlRes = await guiPair.client.readResource({ uri: 'ui://universal/view.html' });
+    const html = (htmlRes.contents[0] as { text?: string })?.text ?? '';
+    assert.ok(html.includes('<!doctype html>') || html.includes('<!DOCTYPE html>'));
+  } finally {
+    await guiPair.close();
+  }
+
+  // 2) CLI host without overlay -> Unicode card
+  const cliPair = await connectTestPair({});
+  try {
+    const res = await cliPair.client.callTool({ name: 'render_ui', arguments: sampleDoc });
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('╭─ [WARN] Datadog · checkout-api APM'));
+    assert.ok(text.includes('apm/latency_ms [ms]'));
+    assert.ok(text.includes('POST /v1/checkout/confirm'));
+  } finally {
+    await cliPair.close();
+  }
+
+  // 3) CLI host with overlay IPC -> forwards universal document
+  const sockPath = path.join(os.tmpdir(), `agent-ui-e2e-render-ui-${process.pid}-${Date.now()}.sock`);
+  let receivedDocTitle = '';
+  const ipcServer = net.createServer((socket) => {
+    let buf = '';
+    socket.setEncoding('utf-8');
+    socket.on('data', (chunk) => {
+      buf += chunk;
+      const nl = buf.indexOf('\n');
+      if (nl === -1) return;
+      const req = JSON.parse(buf.slice(0, nl)) as {
+        session: { componentId: string; uiPayload?: { document?: { title?: string } } };
+      };
+      if (req.session.componentId === 'universal') {
+        receivedDocTitle = req.session.uiPayload?.document?.title ?? '';
+      }
+      socket.end(`${JSON.stringify({ decision: { action: 'close' } })}\n`);
+    });
+  });
+
+  await new Promise<void>((resolve) => ipcServer.listen(sockPath, () => resolve()));
+  const prevSock = process.env.AGENT_UI_OVERLAY_SOCK;
+  const prevDisable = process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY;
+  delete process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY;
+  process.env.AGENT_UI_OVERLAY_SOCK = sockPath;
+
+  const overlayPair = await connectTestPair({});
+  try {
+    await overlayPair.client.callTool({ name: 'render_ui', arguments: sampleDoc });
+    assert.equal(receivedDocTitle, 'Datadog · checkout-api APM');
+  } finally {
+    if (prevSock === undefined) delete process.env.AGENT_UI_OVERLAY_SOCK;
+    else process.env.AGENT_UI_OVERLAY_SOCK = prevSock;
+    if (prevDisable === undefined) delete process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY;
+    else process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY = prevDisable;
+    await overlayPair.close();
+    await new Promise<void>((resolve) => ipcServer.close(() => resolve()));
+    try {
+      fs.unlinkSync(sockPath);
+    } catch {
+      // ignore
+    }
+  }
+});
+
+test('E2E custom Presenter component: Data-In, toUiDocument fallback, and submit_ui_action chaining', async () => {
+  const customPresenter: AnyComponentDefinition = {
+    id: 'issue-picker',
+    title: 'Issue Picker',
+    description: '외부 이슈 목록을 시각화하고 선택한 이슈를 에이전트로 반환합니다.',
+    inputSchema: z.object({
+      heading: z.string(),
+      items: z.array(z.object({ id: z.string(), label: z.string() })),
+      sessionId: z.string().optional(),
+    }),
+    uiEntryPath: '/nonexistent/view.html',
+    toUiDocument: (ctx) => {
+      const payload = ctx.uiPayload as { heading: string; items: Array<{ id: string; label: string }> } | undefined;
+      if (!payload) return null;
+      return {
+        title: payload.heading,
+        status: 'info',
+        blocks: [
+          {
+            type: 'table',
+            title: 'Issues',
+            columns: ['ID', 'Label'],
+            rows: payload.items.map((it) => [it.id, it.label]),
+          },
+        ],
+      };
+    },
+  };
+
+  const runtime = createAgentUiRuntimeServer([customPresenter]);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test-cli', version: '1.0.0' }, { capabilities: {} as never });
+  await Promise.all([runtime.server.connect(serverTransport), client.connect(clientTransport)]);
+
+  try {
+    // 1) Data-In: prepare/execute/formatTextSummary 없이도 toUiDocument로 유니코드 카드 자동 렌더링
+    const openRes = await client.callTool({
+      name: 'open_issue_picker',
+      arguments: {
+        heading: 'Sprint Backlog',
+        items: [
+          { id: 'JIRA-101', label: 'Fix checkout timeout' },
+          { id: 'JIRA-102', label: 'Add retry metric' },
+        ],
+        sessionId: 'sess_picker_1',
+      },
+    });
+    const text = (openRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('╭─ [INFO] Sprint Backlog'));
+    assert.ok(text.includes('JIRA-101'));
+
+    // 2) Action-Out: UI에서 submit_ui_action 호출 → lastAction이 응답 및 세션에 기록
+    const actionRes = await client.callTool({
+      name: 'submit_ui_action',
+      arguments: {
+        componentId: 'issue-picker',
+        sessionId: 'sess_picker_1',
+        actionId: 'select_items',
+        payload: { selectedIds: ['JIRA-101'] },
+        note: '1개 이슈 선택',
+      },
+    });
+    const actionMeta = (actionRes._meta as {
+      agentUiPayload?: { lastAction?: { actionId: string; payload?: { selectedIds?: string[] } } };
+    }).agentUiPayload;
+    assert.equal(actionMeta?.lastAction?.actionId, 'select_items');
+    assert.deepEqual(actionMeta?.lastAction?.payload?.selectedIds, ['JIRA-101']);
+
+    // 3) 에이전트가 get_ui_session_state로 사용자 선택 결과를 회수해 다음 도구로 체이닝
+    const stateRes = await client.callTool({
+      name: 'get_ui_session_state',
+      arguments: { componentId: 'issue-picker', sessionId: 'sess_picker_1' },
+    });
+    const stateJson = JSON.parse(
+      (stateRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '{}',
+    ) as { lastAction?: { actionId: string; payload?: { selectedIds?: string[] } } };
+    assert.equal(stateJson.lastAction?.actionId, 'select_items');
+    assert.deepEqual(stateJson.lastAction?.payload?.selectedIds, ['JIRA-101']);
+  } finally {
+    await client.close();
+    await runtime.server.close();
+  }
+});
+
+test('E2E hot-reload: syncComponents dynamically adds/removes tools and emits tools/list_changed', async () => {
+  const runtime = createAgentUiRuntimeServer([]);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test-hot-reload', version: '1.0.0' }, { capabilities: {} as never });
+
+  let listChangedCount = 0;
+  client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
+    listChangedCount += 1;
+  });
+
+  await Promise.all([runtime.server.connect(serverTransport), client.connect(clientTransport)]);
+
+  try {
+    const before = await client.listTools();
+    assert.equal(before.tools.some((t) => t.name === 'open_live_widget'), false);
+
+    const liveWidget: AnyComponentDefinition = {
+      id: 'live-widget',
+      title: 'Live Widget',
+      description: '핫-리로드로 동적 추가된 컴포넌트',
+      inputSchema: z.object({ message: z.string(), sessionId: z.string().optional() }),
+      uiEntryPath: '/nonexistent/live-widget.html',
+      toUiDocument: (ctx) => ({
+        title: 'Live Widget',
+        blocks: [{ type: 'callout', tone: 'ok', body: String((ctx.uiPayload as { message?: string })?.message ?? '') }],
+      }),
+    };
+
+    const addDiff = runtime.syncComponents([liveWidget]);
+    assert.deepEqual(addDiff.added, ['live-widget']);
+
+    const afterAdd = await client.listTools();
+    assert.equal(afterAdd.tools.some((t) => t.name === 'open_live_widget'), true);
+    assert.ok(listChangedCount >= 1);
+
+    const callRes = await client.callTool({
+      name: 'open_live_widget',
+      arguments: { message: 'hot-reload ok' },
+    });
+    const text = (callRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('hot-reload ok'));
+
+    const removeDiff = runtime.syncComponents([]);
+    assert.deepEqual(removeDiff.removed, ['live-widget']);
+    const afterRemove = await client.listTools();
+    assert.equal(afterRemove.tools.some((t) => t.name === 'open_live_widget'), false);
+  } finally {
+    await client.close();
+    await runtime.server.close();
+  }
+});

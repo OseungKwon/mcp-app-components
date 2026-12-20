@@ -1,0 +1,26 @@
+{
+  "name": "agent-ui-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/core-runtime",
+    "packages/ui-kit",
+    "packages/tui-overlay",
+    "packages/components/*"
+  ],
+  "scripts": {
+    "create:component": "node scripts/create-component.mjs",
+    "build:ui": "npm run build:ui --workspaces --if-present",
+    "build:core": "npm run build --workspace=@agent-ui/core-runtime && npm run build --workspace=@agent-ui/tui-overlay",
+    "build:components-server": "npm run build:server --workspaces --if-present",
+    "build": "npm run build:core && npm run build:components-server && npm run build:ui",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "start": "node packages/core-runtime/dist/index.js",
+    "tui:demo": "node packages/tui-overlay/dist/cli.js --demo"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

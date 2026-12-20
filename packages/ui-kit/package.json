@@ -1,0 +1,36 @@
+{
+  "name": "@agent-ui/ui-kit",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./editor": "./src/components/CodeEditor.tsx",
+    "./styles.css": "./src/styles.css"
+  },
+  "dependencies": {
+    "@agent-ui/core-runtime": "0.1.0",
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "peerDependencies": {
+    "@codemirror/lang-json": "^6.0.1",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.35.0"
+  },
+  "peerDependenciesMeta": {
+    "@codemirror/lang-json": { "optional": true },
+    "@codemirror/state": { "optional": true },
+    "@codemirror/view": { "optional": true }
+  },
+  "devDependencies": {
+    "@codemirror/lang-json": "^6.0.1",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.35.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

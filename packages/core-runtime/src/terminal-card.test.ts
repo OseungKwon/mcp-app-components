@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  formatApprovalTerminalCard,
+  formatElicitationPrompt,
+  renderTerminalCard,
+  renderUiDocumentCard,
+} from './adapters/terminal-card.js';
+import { parseUiDocument } from './ui-document.js';
+
+test('renderTerminalCard renders open-right Unicode box and strips ANSI escapes', () => {
+  const card = renderTerminalCard({
+    header: '\u001b[31m[HIGH]\u001b[0m 테스트 카드',
+    meta: [{ label: '계획 ID', value: 'plan_123' }],
+    sections: [
+      {
+        title: '명령',
+        badge: '[규칙 도출]',
+        lines: ['$ echo "hello"', '둘째 줄'],
+      },
+    ],
+    footer: ['안내 문구'],
+  });
+
+  assert.ok(card.startsWith('╭─ [HIGH] 테스트 카드'));
+  assert.ok(card.includes('│ 계획 ID: plan_123'));
+  assert.ok(card.includes('├─ 명령 [규칙 도출]'));
+  assert.ok(card.includes('│ $ echo "hello"'));
+  assert.ok(card.includes('│ 안내 문구'));
+  assert.ok(card.endsWith('─'));
+  assert.equal(/\u001b\[/.test(card), false, 'raw ANSI escape sequences must be stripped');
+});
+
+test('formatApprovalTerminalCard includes provenance badges, diff, rollback, and cost', () => {
+  const card = formatApprovalTerminalCard({
+    title: 'AWS CLI Reviewer',
+    planId: 'plan_abc',
+    planHash: 'sha256:0123456789abcdef0123456789abcdef',
+    expiresAt: '2026-12-20T05:00:00.000Z',
+    reviewCard: {
+      commandPreview: 'aws ec2 stop-instances --region ap-northeast-2 --target i-0test',
+      sideEffects: {
+        value: ['인스턴스 중지', '워크로드 중단 가능'],
+        provenance: 'derived',
+      },
+      diff: {
+        value: '- state: running\n+ state: stopped',
+        provenance: 'estimated',
+      },
+      rollback: {
+        value: 'aws ec2 start-instances --region ap-northeast-2 --target i-0test',
+        provenance: 'derived',
+      },
+      costEstimate: {
+        value: 'EBS 비용 유지',
+        provenance: 'unavailable',
+      },
+      risk: {
+        level: 'high',
+        reasons: ['프로덕션 영향 가능'],
+      },
+    },
+  });
+
+  assert.ok(card.includes('[HIGH] AWS CLI Reviewer · 사용자 승인 대기'));
+  assert.ok(card.includes('사이드이펙트 [규칙 도출]'));
+  assert.ok(card.includes('변경 미리보기 (Diff) [추정치]'));
+  assert.ok(card.includes('- state: running'));
+  assert.ok(card.includes('롤백 명령 [규칙 도출]'));
+  assert.ok(card.includes('$ aws ec2 start-instances'));
+  assert.ok(card.includes('예상 비용 [확인 불가]'));
+
+  const prompt = formatElicitationPrompt({
+    title: 'AWS CLI Reviewer',
+    planId: 'plan_abc',
+    planHash: 'sha256:0123456789abcdef',
+    expiresAt: '2026-12-20T05:00:00.000Z',
+    reviewCard: {
+      commandPreview: 'aws ec2 stop-instances',
+      sideEffects: { value: ['중지'], provenance: 'derived' },
+      risk: { level: 'high', reasons: ['주의'] },
+    },
+  });
+  assert.ok(prompt.includes('confirm=true'));
+});
+
+test('renderUiDocumentCard formats chart sparklines, kv masking, table, code, diff, and callout', () => {
+  const card = renderUiDocumentCard(
+    {
+      title: 'Datadog · checkout-api APM',
+      subtitle: 'last 1h · prod',
+      status: 'warn',
+      tags: [{ label: 'datadog', tone: 'purple' }],
+      meta: [{ key: 'Service', value: 'checkout-api' }],
+      blocks: [
+        {
+          type: 'chart',
+          title: 'apm/latency_ms',
+          unit: 'ms',
+          series: [{ label: 'p99', color: 'red', values: [120, 240, 380, 340] }],
+        },
+        {
+          type: 'kv',
+          title: 'SLI',
+          items: [
+            { key: 'Error Rate', value: '2.4%', tone: 'error' },
+            { key: 'API Key', value: 'secret-val', masked: true },
+          ],
+        },
+        {
+          type: 'table',
+          title: 'Endpoints',
+          columns: ['Path', 'P99'],
+          rows: [['/checkout', '380ms']],
+        },
+        {
+          type: 'code',
+          title: 'Logs',
+          language: 'log',
+          content: 'ERROR pool exhausted',
+        },
+        {
+          type: 'diff',
+          title: 'Config Diff',
+          lines: ['- max_pool: 20', '+ max_pool: 50'],
+        },
+        {
+          type: 'callout',
+          tone: 'warn',
+          title: '권장 조치',
+          body: 'DB 커넥션 풀 증설 검토',
+        },
+      ],
+    },
+    'sess_dd_01',
+  );
+
+  assert.ok(card.includes('╭─ [WARN] Datadog · checkout-api APM'));
+  assert.ok(card.includes('apm/latency_ms [ms]'));
+  assert.ok(card.includes('last=340 ms'));
+  assert.ok(card.includes('API Key: ••••••••'));
+  assert.equal(card.includes('secret-val'), false);
+  assert.ok(card.includes('Endpoints [1 rows]'));
+  assert.ok(card.includes('/checkout'));
+  assert.ok(card.includes('ERROR pool exhausted'));
+  assert.ok(card.includes('+ max_pool: 50'));
+  assert.ok(card.includes('권장 조치 [WARN]'));
+});
+
+test('parseUiDocument infers block types automatically when type is omitted', () => {
+  const doc = parseUiDocument({
+    title: 'Datadog · checkout-api APM',
+    status: 'warn',
+    blocks: [
+      { title: 'APM Alert', tone: 'warn', body: 'p99 latency spike detected' },
+      { title: 'apm/latency_ms', unit: 'ms', series: [{ label: 'p99', color: 'red', values: [310, 420] }] },
+      { title: 'SLI', items: [{ key: 'Error Rate', value: '2.1%', tone: 'error' }] },
+      { title: 'Endpoints', columns: ['Path', 'P99'], rows: [['/confirm', '420ms']] },
+      { title: 'Logs', language: 'log', content: 'ERROR timeout' },
+      {
+        title: 'Quick Actions',
+        buttons: [{ id: 'restart_pod', label: 'Pod 재시작', tone: 'danger', payload: { pod: 'checkout-1' } }],
+      },
+      {
+        title: 'Scale Form',
+        actionId: 'scale_replicas',
+        fields: [{ name: 'replicas', label: 'Replicas', kind: 'select', options: ['2', '4', '6'], required: true }],
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    doc.blocks.map((b) => b.type),
+    ['callout', 'chart', 'kv', 'table', 'code', 'actions', 'form'],
+  );
+
+  const card = renderUiDocumentCard(doc, 'sess_action_1');
+  assert.ok(card.includes('Quick Actions [1 actions]'));
+  assert.ok(card.includes('[Pod 재시작] (actionId: restart_pod)'));
+  assert.ok(card.includes('Scale Form [form]'));
+  assert.ok(card.includes('Replicas* (replicas: select) [2 | 4 | 6]'));
+});

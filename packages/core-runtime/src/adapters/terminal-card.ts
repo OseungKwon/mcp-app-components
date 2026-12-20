@@ -1,0 +1,345 @@
+import type { ApprovalReviewCard, Provenance, RiskSummary, UiDocument } from '../protocol.js';
+
+const RULE_WIDTH = 66;
+
+const PROVENANCE_LABELS: Record<Provenance, string> = {
+  verified: '검증됨',
+  derived: '규칙 도출',
+  estimated: '추정치',
+  unavailable: '확인 불가',
+};
+
+const RISK_LABELS: Record<RiskSummary['level'], string> = {
+  critical: 'CRITICAL',
+  high: 'HIGH',
+  medium: 'MEDIUM',
+  low: 'LOW',
+};
+
+export interface TerminalCardSection {
+  title: string;
+  badge?: string;
+  lines: string[];
+}
+
+export interface TerminalCardSpec {
+  header: string;
+  meta?: Array<{ label: string; value: string }>;
+  sections: TerminalCardSection[];
+  footer?: string[];
+}
+
+export function formatProvenanceBadge(provenance?: Provenance, sourceLabel?: string): string {
+  const label = provenance ? PROVENANCE_LABELS[provenance] : PROVENANCE_LABELS.unavailable;
+  return sourceLabel ? `[${label} · ${sourceLabel}]` : `[${label}]`;
+}
+
+export function formatRiskBadge(level: RiskSummary['level']): string {
+  return `[${RISK_LABELS[level]}]`;
+}
+
+/**
+ * 시각 폭(CJK 2칸, ASCII 1칸)을 근사 계산하여 구분선 길이를 맞춘다.
+ * 오른쪽 세로 테두리를 닫지 않는 open-right 카드 스타일을 사용하여
+ * 한글/영문/이모지가 섞여도 어떤 터미널·Markdown 뷰어에서도 정렬이 깨지지 않는다.
+ */
+function approxDisplayWidth(str: string): number {
+  let width = 0;
+  for (const ch of str) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (
+      (code >= 0x1100 && code <= 0x11ff) ||
+      (code >= 0x3000 && code <= 0x9fff) ||
+      (code >= 0xac00 && code <= 0xd7af) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xff01 && code <= 0xff60) ||
+      code >= 0x1f300
+    ) {
+      width += 2;
+    } else {
+      width += 1;
+    }
+  }
+  return width;
+}
+
+function makeDivider(prefix: '╭─' | '├─', title: string): string {
+  const label = ` ${title} `;
+  const fillCount = Math.max(4, RULE_WIDTH - approxDisplayWidth(label) - 2);
+  return `${prefix}${label}${'─'.repeat(fillCount)}`;
+}
+
+function stripAnsi(input: string): string {
+  // eslint-disable-next-line no-control-regex
+  return input.replace(/\u001b\[[0-9;]*[a-zA-Z]/g, '');
+}
+
+export function renderTerminalCard(spec: TerminalCardSpec): string {
+  const out: string[] = [];
+  out.push(makeDivider('╭─', stripAnsi(spec.header)));
+
+  if (spec.meta && spec.meta.length > 0) {
+    for (const item of spec.meta) {
+      out.push(`│ ${stripAnsi(item.label)}: ${stripAnsi(item.value)}`);
+    }
+  }
+
+  for (const section of spec.sections) {
+    if (section.lines.length === 0) continue;
+    const sectionHeader = section.badge ? `${section.title} ${section.badge}` : section.title;
+    out.push(makeDivider('├─', stripAnsi(sectionHeader)));
+    for (const rawLine of section.lines) {
+      for (const subLine of stripAnsi(rawLine).split('\n')) {
+        out.push(`│ ${subLine}`);
+      }
+    }
+  }
+
+  if (spec.footer && spec.footer.length > 0) {
+    out.push(`├─${'─'.repeat(RULE_WIDTH - 2)}`);
+    for (const line of spec.footer) {
+      out.push(`│ ${stripAnsi(line)}`);
+    }
+  }
+
+  out.push(`╰${'─'.repeat(RULE_WIDTH - 1)}`);
+  return out.join('\n');
+}
+
+export interface ApprovalTerminalCardParams {
+  title: string;
+  planId: string;
+  planHash: string;
+  expiresAt: string;
+  reviewCard: ApprovalReviewCard;
+}
+
+export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): string {
+  const { title, planId, planHash, expiresAt, reviewCard } = params;
+  const shortHash = planHash.length > 24 ? `${planHash.slice(0, 24)}…` : planHash;
+
+  const sections: TerminalCardSection[] = [];
+
+  if (reviewCard.risk.reasons.length > 0) {
+    sections.push({
+      title: '위험 사유',
+      lines: reviewCard.risk.reasons.map((r) => `• ${r}`),
+    });
+  }
+
+  sections.push({
+    title: '원문 명령',
+    lines: reviewCard.commandPreview.split('\n').map((l, idx) => (idx === 0 ? `$ ${l}` : `  ${l}`)),
+  });
+
+  if (reviewCard.sideEffects.value.length > 0) {
+    sections.push({
+      title: '사이드이펙트',
+      badge: formatProvenanceBadge(reviewCard.sideEffects.provenance, reviewCard.sideEffects.sourceLabel),
+      lines: reviewCard.sideEffects.value.map((effect) => `• ${effect}`),
+    });
+  }
+
+  if (reviewCard.diff?.value) {
+    sections.push({
+      title: '변경 미리보기 (Diff)',
+      badge: formatProvenanceBadge(reviewCard.diff.provenance, reviewCard.diff.sourceLabel),
+      lines: reviewCard.diff.value.split('\n'),
+    });
+  }
+
+  if (reviewCard.rollback) {
+    sections.push({
+      title: '롤백 명령',
+      badge: formatProvenanceBadge(reviewCard.rollback.provenance, reviewCard.rollback.sourceLabel),
+      lines: [reviewCard.rollback.value ? `$ ${reviewCard.rollback.value}` : '• 자동 롤백 불가'],
+    });
+  }
+
+  if (reviewCard.costEstimate) {
+    sections.push({
+      title: '예상 비용',
+      badge: formatProvenanceBadge(reviewCard.costEstimate.provenance, reviewCard.costEstimate.sourceLabel),
+      lines: [`• ${reviewCard.costEstimate.value ?? '산출 불가'}`],
+    });
+  }
+
+  return renderTerminalCard({
+    header: `${formatRiskBadge(reviewCard.risk.level)} ${title} · 사용자 승인 대기`,
+    meta: [
+      { label: '계획 ID', value: planId },
+      { label: '검증 해시', value: shortHash },
+      { label: '만료 시각', value: expiresAt },
+    ],
+    sections,
+  });
+}
+
+export function formatElicitationPrompt(params: ApprovalTerminalCardParams): string {
+  const card = formatApprovalTerminalCard(params);
+  return [
+    card,
+    '',
+    '위 작업을 1회 실행하려면 승인(confirm=true)을 선택하세요. 거절하거나 취소하면 작업이 즉시 중단됩니다.',
+  ].join('\n');
+}
+
+const SPARK_CHARS = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+
+function renderAsciiSparkline(values: number[]): string {
+  if (values.length === 0) return '';
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+  return values
+    .map((v) => {
+      const idx = Math.min(SPARK_CHARS.length - 1, Math.max(0, Math.round(((v - min) / range) * (SPARK_CHARS.length - 1))));
+      return SPARK_CHARS[idx];
+    })
+    .join('');
+}
+
+function formatStatusTag(status?: UiDocument['status']): string {
+  switch (status) {
+    case 'ok':
+      return '[OK]';
+    case 'warn':
+      return '[WARN]';
+    case 'error':
+      return '[ERROR]';
+    default:
+      return '[INFO]';
+  }
+}
+
+export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): string {
+  const meta: Array<{ label: string; value: string }> = [];
+  if (doc.subtitle) meta.push({ label: '범위', value: doc.subtitle });
+  if (doc.tags && doc.tags.length > 0) {
+    meta.push({ label: '태그', value: doc.tags.map((t) => `#${t.label}`).join('  ') });
+  }
+  if (doc.meta) {
+    for (const m of doc.meta) {
+      meta.push({ label: m.key, value: m.value });
+    }
+  }
+  if (sessionId) meta.push({ label: '세션 ID', value: sessionId });
+
+  const sections: TerminalCardSection[] = [];
+
+  for (const block of doc.blocks) {
+    switch (block.type) {
+      case 'chart': {
+        const unit = block.unit ? ` ${block.unit}` : '';
+        const lines = block.series.map((s) => {
+          const min = Math.min(...s.values);
+          const max = Math.max(...s.values);
+          const last = s.values[s.values.length - 1] ?? 0;
+          const spark = renderAsciiSparkline(s.values);
+          return `${s.label}: ${spark}  (last=${last}${unit}, min=${min}, max=${max})`;
+        });
+        sections.push({
+          title: block.title,
+          badge: block.unit ? `[${block.unit}]` : '[chart]',
+          lines,
+        });
+        break;
+      }
+      case 'kv': {
+        const lines = block.items.map((item) => {
+          const val = item.masked ? '••••••••' : item.value;
+          const prefix =
+            item.tone === 'error'
+              ? '✖ '
+              : item.tone === 'warn'
+                ? '▲ '
+                : item.tone === 'ok'
+                  ? '✔ '
+                  : '';
+          return `${prefix}${item.key}: ${val}`;
+        });
+        sections.push({
+          title: block.title ?? '항목',
+          lines,
+        });
+        break;
+      }
+      case 'table': {
+        const widths = block.columns.map((col, ci) =>
+          Math.max(
+            approxDisplayWidth(col),
+            ...block.rows.map((r) => approxDisplayWidth(r[ci] ?? '')),
+          ),
+        );
+        const padCell = (text: string, target: number) => {
+          const diff = Math.max(0, target - approxDisplayWidth(text));
+          return `${text}${' '.repeat(diff)}`;
+        };
+        const headerLine = block.columns.map((c, i) => padCell(c, widths[i]!)).join('  │  ');
+        const sepLine = widths.map((w) => '─'.repeat(w)).join('──┼──');
+        const rowLines = block.rows.map((r) =>
+          block.columns.map((_, i) => padCell(r[i] ?? '', widths[i]!)).join('  │  '),
+        );
+        sections.push({
+          title: block.title ?? '표',
+          badge: `[${block.rows.length} rows]`,
+          lines: [headerLine, sepLine, ...rowLines],
+        });
+        break;
+      }
+      case 'code': {
+        sections.push({
+          title: block.title ?? '코드 / 로그',
+          badge: block.language ? `[${block.language}]` : undefined,
+          lines: block.content.split('\n').slice(0, 40),
+        });
+        break;
+      }
+      case 'diff': {
+        sections.push({
+          title: block.title ?? '변경 사항 (Diff)',
+          lines: block.lines,
+        });
+        break;
+      }
+      case 'callout': {
+        sections.push({
+          title: block.title ?? '안내',
+          badge: formatStatusTag(block.tone),
+          lines: block.body.split('\n'),
+        });
+        break;
+      }
+      case 'actions': {
+        sections.push({
+          title: block.title ?? '실행 가능 액션',
+          badge: `[${block.buttons.length} actions]`,
+          lines: block.buttons.map((b) => `• [${b.label}] (actionId: ${b.id})`),
+        });
+        break;
+      }
+      case 'form': {
+        const fieldLines = block.fields.map((f) => {
+          const req = f.required ? '*' : '';
+          const kind = f.kind ?? 'text';
+          const def = f.defaultValue ? ` = ${f.defaultValue}` : '';
+          const opts = f.options && f.options.length > 0 ? ` [${f.options.join(' | ')}]` : '';
+          return `• ${f.label}${req} (${f.name}: ${kind})${def}${opts}`;
+        });
+        fieldLines.push(`→ 제출 액션: ${block.submitLabel ?? '제출'} (actionId: ${block.actionId})`);
+        sections.push({
+          title: block.title ?? '입력 폼',
+          badge: '[form]',
+          lines: fieldLines,
+        });
+        break;
+      }
+    }
+  }
+
+  return renderTerminalCard({
+    header: `${formatStatusTag(doc.status)} ${doc.title}`,
+    meta,
+    sections,
+  });
+}

@@ -1,0 +1,449 @@
+import type { UiChartSeries, UiDocument, UiFormBlock } from '@agent-ui/core-runtime/protocol';
+import { AlertBanner, DiffView, JsonTree, useAgentUiBridge } from '@agent-ui/ui-kit';
+import React, { useState } from 'react';
+
+const SERIES_COLORS: Record<string, string> = {
+  green: 'var(--success)',
+  amber: 'var(--warning)',
+  red: 'var(--destructive)',
+  blue: 'var(--info)',
+  purple: '#a855f7',
+  cyan: '#06b6d4',
+};
+const DEFAULT_COLORS = ['var(--success)', 'var(--warning)', 'var(--info)', 'var(--destructive)', '#a855f7', '#06b6d4'];
+
+function statusBadgeClass(status?: string): string {
+  switch (status) {
+    case 'ok':
+      return 'ui-badge ui-badge-success';
+    case 'warn':
+      return 'ui-badge ui-badge-warning';
+    case 'error':
+      return 'ui-badge ui-badge-destructive';
+    default:
+      return 'ui-badge ui-badge-info';
+  }
+}
+
+function SvgLineChart({ title, unit, series }: { title: string; unit?: string; series: UiChartSeries[] }) {
+  const allVals = series.flatMap((s) => s.values);
+  const minVal = allVals.length ? Math.min(...allVals) : 0;
+  const maxVal = allVals.length ? Math.max(...allVals) : 1;
+  const span = maxVal - minVal || 1;
+  const width = 560;
+  const height = 150;
+  const padX = 12;
+  const padY = 14;
+
+  return (
+    <section className="ui-card">
+      <div className="ui-card-header" style={{ flexWrap: 'wrap' }}>
+        <h2 className="ui-card-title">{title}</h2>
+        <div style={{ display: 'flex', gap: 10, fontSize: 11, flexWrap: 'wrap' }}>
+          {series.map((s, idx) => {
+            const color = (s.color && SERIES_COLORS[s.color]) || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!;
+            const last = s.values[s.values.length - 1] ?? 0;
+            return (
+              <span key={s.label} className="ui-mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 2, background: color, display: 'inline-block' }} />
+                <span style={{ color: 'var(--muted-foreground)' }}>{s.label}:</span>
+                <strong>
+                  {last}
+                  {unit ? ` ${unit}` : ''}
+                </strong>
+              </span>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="ui-card-content">
+        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 150, display: 'block' }}>
+          {[0, 0.5, 1].map((t) => {
+            const y = padY + t * (height - padY * 2);
+            return (
+              <line
+                key={t}
+                x1={padX}
+                y1={y}
+                x2={width - padX}
+                y2={y}
+                stroke="var(--border)"
+                strokeDasharray="3 3"
+                strokeWidth={1}
+              />
+            );
+          })}
+          {series.map((s, idx) => {
+            const color = (s.color && SERIES_COLORS[s.color]) || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!;
+            const pts = s.values
+              .map((v, i) => {
+                const x =
+                  s.values.length === 1
+                    ? width / 2
+                    : padX + (i / (s.values.length - 1)) * (width - padX * 2);
+                const y = height - padY - ((v - minVal) / span) * (height - padY * 2);
+                return `${x.toFixed(1)},${y.toFixed(1)}`;
+              })
+              .join(' ');
+            return (
+              <polyline
+                key={s.label}
+                fill="none"
+                stroke={color}
+                strokeWidth={2}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                points={pts}
+              />
+            );
+          })}
+        </svg>
+        <div
+          className="ui-mono"
+          style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--muted-foreground)', marginTop: 4 }}
+        >
+          <span>
+            min: {minVal}
+            {unit ? ` ${unit}` : ''}
+          </span>
+          <span>
+            max: {maxVal}
+            {unit ? ` ${unit}` : ''}
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function FormBlockView({
+  block,
+  busy,
+  onSubmit,
+}: {
+  block: UiFormBlock;
+  busy: boolean;
+  onSubmit: (actionId: string, values: Record<string, unknown>, note?: string) => void;
+}) {
+  const [values, setValues] = useState<Record<string, string | boolean>>(() => {
+    const initial: Record<string, string | boolean> = {};
+    for (const f of block.fields) {
+      if (f.kind === 'checkbox') initial[f.name] = f.defaultValue === 'true';
+      else if (f.kind === 'select') initial[f.name] = f.defaultValue ?? f.options?.[0] ?? '';
+      else initial[f.name] = f.defaultValue ?? '';
+    }
+    return initial;
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSubmit(block.actionId, values, block.title ?? block.actionId);
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="ui-card">
+      {block.title && (
+        <div className="ui-card-header">
+          <h2 className="ui-card-title">{block.title}</h2>
+        </div>
+      )}
+      <div className="ui-card-content" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {block.fields.map((field) => {
+          const val = values[field.name];
+          if (field.kind === 'checkbox') {
+            return (
+              <label
+                key={field.name}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(val)}
+                  onChange={(e) => setValues((prev) => ({ ...prev, [field.name]: e.target.checked }))}
+                />
+                <span>
+                  {field.label}
+                  {field.required ? ' *' : ''}
+                </span>
+              </label>
+            );
+          }
+          return (
+            <div key={field.name}>
+              <label className="ui-label">
+                {field.label}
+                {field.required ? ' *' : ''}
+              </label>
+              {field.kind === 'textarea' ? (
+                <textarea
+                  className="ui-textarea"
+                  style={{ width: '100%' }}
+                  rows={3}
+                  required={field.required}
+                  placeholder={field.placeholder}
+                  value={String(val ?? '')}
+                  onChange={(e) => setValues((prev) => ({ ...prev, [field.name]: e.target.value }))}
+                />
+              ) : field.kind === 'select' ? (
+                <select
+                  className="ui-select"
+                  style={{ width: '100%' }}
+                  required={field.required}
+                  value={String(val ?? '')}
+                  onChange={(e) => setValues((prev) => ({ ...prev, [field.name]: e.target.value }))}
+                >
+                  {(field.options ?? []).map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="ui-input"
+                  style={{ width: '100%' }}
+                  type="text"
+                  required={field.required}
+                  placeholder={field.placeholder}
+                  value={String(val ?? '')}
+                  onChange={(e) => setValues((prev) => ({ ...prev, [field.name]: e.target.value }))}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="ui-card-footer">
+        <button type="submit" className="ui-btn ui-btn-primary" disabled={busy}>
+          {busy ? '전송 중…' : (block.submitLabel ?? '제출')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export default function App() {
+  const { data, busy, error, syncedMessage, submitAction } = useAgentUiBridge<unknown, { document?: UiDocument }>(
+    'universal',
+  );
+  const doc = data?.uiPayload?.document;
+
+  if (!doc) {
+    return (
+      <div className="ui-shell">
+        <div className="ui-empty">
+          선언형 UI 문서(<code className="ui-mono">render_ui</code>)를 기다리는 중입니다.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="ui-shell">
+      <header className="ui-header">
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className={statusBadgeClass(doc.status)}>{(doc.status ?? 'info').toUpperCase()}</span>
+            <h1 className="ui-title">{doc.title}</h1>
+          </div>
+          {doc.subtitle && <p className="ui-subtitle">{doc.subtitle}</p>}
+          {((doc.tags && doc.tags.length > 0) || (doc.meta && doc.meta.length > 0)) && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+              {doc.tags?.map((t, i) => (
+                <span key={`tag-${i}`} className="ui-badge">
+                  #{t.label}
+                </span>
+              ))}
+              {doc.meta?.map((m, i) => (
+                <span key={`meta-${i}`} className="ui-badge ui-badge-outline">
+                  <span style={{ color: 'var(--muted-foreground)' }}>{m.key}:</span> {m.value}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        {syncedMessage && <span className="ui-badge ui-badge-info">{syncedMessage}</span>}
+      </header>
+
+      {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
+
+      {doc.blocks.map((block, idx) => {
+        switch (block.type) {
+          case 'chart':
+            return <SvgLineChart key={idx} title={block.title} unit={block.unit} series={block.series} />;
+          case 'callout':
+            return (
+              <AlertBanner
+                key={idx}
+                tone={block.tone === 'error' ? 'danger' : block.tone === 'warn' ? 'warning' : 'info'}
+                title={block.title}
+                items={block.body.split('\n')}
+              />
+            );
+          case 'kv':
+            return (
+              <section key={idx} className="ui-card">
+                {block.title && (
+                  <div className="ui-card-header">
+                    <h2 className="ui-card-title">{block.title}</h2>
+                  </div>
+                )}
+                <div
+                  className="ui-card-content"
+                  style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: '6px 12px', fontSize: 12 }}
+                >
+                  {block.items.map((it, ii) => (
+                    <React.Fragment key={ii}>
+                      <div style={{ color: 'var(--muted-foreground)' }}>{it.key}</div>
+                      <div
+                        className="ui-mono"
+                        style={{
+                          fontWeight: 600,
+                          color:
+                            it.tone === 'error'
+                              ? 'var(--destructive)'
+                              : it.tone === 'warn'
+                                ? 'var(--warning)'
+                                : it.tone === 'ok'
+                                  ? 'var(--success)'
+                                  : 'var(--foreground)',
+                        }}
+                      >
+                        {it.masked ? '••••••••' : it.value}
+                      </div>
+                    </React.Fragment>
+                  ))}
+                </div>
+              </section>
+            );
+          case 'table':
+            return (
+              <section key={idx} className="ui-card">
+                {block.title && (
+                  <div className="ui-card-header">
+                    <h2 className="ui-card-title">{block.title}</h2>
+                  </div>
+                )}
+                <div className="ui-card-content">
+                  <div className="ui-table-wrap">
+                    <table className="ui-table">
+                      <thead>
+                        <tr>
+                          {block.columns.map((c, ci) => (
+                            <th key={ci}>{c}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {block.rows.map((r, ri) => (
+                          <tr key={ri}>
+                            {block.columns.map((_, ci) => (
+                              <td key={ci}>{r[ci] ?? ''}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+            );
+          case 'code': {
+            let parsedJson: unknown = undefined;
+            if (block.language?.toLowerCase() === 'json') {
+              try {
+                parsedJson = JSON.parse(block.content);
+              } catch {
+                parsedJson = undefined;
+              }
+            }
+            return (
+              <section key={idx} className="ui-card">
+                {block.title && (
+                  <div className="ui-card-header">
+                    <h2 className="ui-card-title">{block.title}</h2>
+                    {block.language && <span className="ui-badge ui-badge-outline ui-mono">{block.language}</span>}
+                  </div>
+                )}
+                <div className="ui-card-content">
+                  {parsedJson !== undefined ? (
+                    <JsonTree data={parsedJson} />
+                  ) : (
+                    <pre className="ui-code" style={{ whiteSpace: 'pre-wrap' }}>
+                      {block.content}
+                    </pre>
+                  )}
+                </div>
+              </section>
+            );
+          }
+          case 'diff':
+            return (
+              <section key={idx} className="ui-card">
+                {block.title && (
+                  <div className="ui-card-header">
+                    <h2 className="ui-card-title">{block.title}</h2>
+                  </div>
+                )}
+                <div className="ui-card-content">
+                  <DiffView diff={block.lines.join('\n')} />
+                </div>
+              </section>
+            );
+          case 'actions':
+            return (
+              <section key={idx} className="ui-card">
+                {block.title && (
+                  <div className="ui-card-header">
+                    <h2 className="ui-card-title">{block.title}</h2>
+                  </div>
+                )}
+                <div className="ui-card-content" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {block.buttons.map((btn) => {
+                    const cls =
+                      btn.tone === 'primary'
+                        ? 'ui-btn ui-btn-primary'
+                        : btn.tone === 'danger'
+                          ? 'ui-btn ui-btn-danger'
+                          : 'ui-btn';
+                    return (
+                      <button
+                        key={btn.id}
+                        type="button"
+                        className={cls}
+                        disabled={busy}
+                        onClick={() => void submitAction(btn.id, btn.payload, btn.label)}
+                      >
+                        {btn.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          case 'form':
+            return (
+              <FormBlockView
+                key={idx}
+                block={block}
+                busy={busy}
+                onSubmit={(actionId, values, note) => void submitAction(actionId, values, note)}
+              />
+            );
+        }
+      })}
+
+      {data?.lastAction && (
+        <AlertBanner
+          tone="info"
+          title={`제출 완료: ${data.lastAction.actionId}`}
+          items={[
+            ...(data.lastAction.note ? [data.lastAction.note] : []),
+            ...(data.lastAction.payload ? [JSON.stringify(data.lastAction.payload)] : []),
+          ]}
+        />
+      )}
+    </div>
+  );
+}

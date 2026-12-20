@@ -1,0 +1,821 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  registerAppResource,
+  registerAppTool,
+  RESOURCE_MIME_TYPE,
+} from '@modelcontextprotocol/ext-apps/server';
+import { McpServer, type RegisteredResource, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { ActionPlanStore } from './action-plan-store.js';
+import { tryResolveApprovalInTerminal } from './adapters/approval-channel.js';
+import { adaptToolOutput } from './adapters/output-adapter.js';
+import { tryRequestTerminalOverlay } from './adapters/overlay-ipc-client.js';
+import {
+  renderTerminalCard,
+  renderUiDocumentCard,
+} from './adapters/terminal-card.js';
+import { SecretVault } from './security/secret-vault.js';
+import { SessionStore } from './session-store.js';
+import type { AnyComponentDefinition, HostCapabilities } from './types.js';
+import { parseUiDocument, UiDocumentInputSchema } from './ui-document.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const UNIVERSAL_UI_ENTRY_PATH = path.resolve(
+  __dirname,
+  '..',
+  '..',
+  'components',
+  'universal-view',
+  'dist',
+  'index.html',
+);
+
+async function readUiBundleOrFallback(filePath: string, title: string): Promise<string> {
+  try {
+    return await fs.readFile(filePath, 'utf-8');
+  } catch {
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body><p>UI 번들을 찾을 수 없습니다: ${filePath}. <code>npm run build:ui</code>를 먼저 실행하세요.</p></body></html>`;
+  }
+}
+
+const UI_EXTENSION_ID = 'io.modelcontextprotocol/ui';
+
+export function detectHostCapabilities(server: McpServer): HostCapabilities {
+  const clientCaps = server.server.getClientCapabilities() as
+    | {
+        elicitation?: unknown;
+        extensions?: Record<string, { mimeTypes?: string[] }>;
+      }
+    | undefined;
+
+  const uiExt = clientCaps?.extensions?.[UI_EXTENSION_ID];
+  const uiMimeTypes = Array.isArray(uiExt?.mimeTypes) ? uiExt.mimeTypes : [];
+  const supportsUi = Boolean(uiExt) && (uiMimeTypes.length === 0 || uiMimeTypes.includes(RESOURCE_MIME_TYPE));
+  const elicitationCap = clientCaps?.elicitation;
+  const supportsElicitation = Boolean(
+    elicitationCap &&
+      typeof elicitationCap === 'object' &&
+      ('form' in elicitationCap
+        ? Boolean((elicitationCap as { form?: unknown }).form)
+        : Object.keys(elicitationCap).length === 0),
+  );
+
+  return { supportsUi, uiMimeTypes, supportsElicitation };
+}
+
+export interface ComponentSyncResult {
+  added: string[];
+  updated: string[];
+  removed: string[];
+}
+
+export interface RuntimeServerInstance {
+  server: McpServer;
+  planStore: ActionPlanStore;
+  sessionStore: SessionStore;
+  vault: SecretVault;
+  syncComponents: (nextComponents: AnyComponentDefinition[]) => ComponentSyncResult;
+}
+
+export function createAgentUiRuntimeServer(components: AnyComponentDefinition[]): RuntimeServerInstance {
+  const componentInstructions = components.map(
+    (c) => `- open_${c.id.replace(/-/g, '_')}: ${c.description}`,
+  );
+  const server = new McpServer(
+    {
+      name: 'agent-ui-runtime',
+      version: '0.1.0',
+    },
+    {
+      instructions: [
+        'agent-ui-runtime MCP server provides interactive developer UI tools:',
+        '- render_ui: Render declarative dashboards (chart, kv, table, code, diff, callout, actions, form blocks) in GUI or terminal TUI overlay.',
+        ...componentInstructions,
+        '- get_ui_session_state: Fetch the latest masked UI session snapshot.',
+      ].join('\n'),
+    },
+  );
+
+  const planStore = new ActionPlanStore();
+  const sessionStore = new SessionStore();
+  const vault = new SecretVault();
+  const componentMap = new Map<string, AnyComponentDefinition>();
+  const registeredHandles = new Map<string, { tool: RegisteredTool; resource: RegisteredResource }>();
+
+  const runComponentTool = async (
+    component: AnyComponentDefinition,
+    rawArgs: Record<string, unknown>,
+  ): Promise<{
+    content: Array<{ type: 'text'; text: string }>;
+    structuredContent?: Record<string, unknown>;
+    _meta?: Record<string, unknown>;
+  }> => {
+    const capabilities = detectHostCapabilities(server);
+    const sessionId =
+      typeof rawArgs.sessionId === 'string' && rawArgs.sessionId.length > 0
+        ? rawArgs.sessionId
+        : `sess_${crypto.randomBytes(8).toString('hex')}`;
+
+    const resourceUri = `ui://${component.id}/view.html`;
+
+    const parsedInput = component.inputSchema.parse(rawArgs);
+
+    // Antigravity aux_pane / global 진입점은 도구를 빈 인자({})로 호출하므로 기본 화면 반환
+    const isDefaultEmpty = component.isEmptyInput
+      ? component.isEmptyInput(parsedInput)
+      : !Object.keys(rawArgs).some(
+          (k) => k !== 'sessionId' && rawArgs[k] !== undefined,
+        );
+    if (isDefaultEmpty && component.emptyLaunchHint) {
+      return {
+        content: [{ type: 'text' as const, text: component.emptyLaunchHint }],
+        structuredContent: {
+          componentId: component.id,
+          sessionId,
+          status: 'empty',
+        },
+        _meta: {
+          ui: { resourceUri },
+          agentUiPayload: {
+            componentId: component.id,
+            sessionId,
+            status: 'empty',
+          },
+        },
+      };
+    }
+
+    const vaultHandle = vault.forSession(sessionId);
+    const ctx = {
+      sessionId,
+      vault: vaultHandle,
+      hostSupportsUi: capabilities.supportsUi,
+      hostSupportsElicitation: capabilities.supportsElicitation,
+    };
+
+    const prepared = component.prepare
+      ? await component.prepare(parsedInput, ctx)
+      : { normalized: parsedInput, requiresApproval: false };
+
+    // 컴포넌트별 시크릿 추출 훅 실행
+    if (component.extractSecrets) {
+      for (const secret of component.extractSecrets(prepared.normalized)) {
+        vaultHandle.store(secret);
+      }
+    }
+
+    if (prepared.requiresApproval) {
+      if (!prepared.reviewCard) {
+        throw new Error(`컴포넌트(${component.id})가 승인을 요구했지만 reviewCard를 반환하지 않았습니다.`);
+      }
+      const maskedCard = {
+        ...prepared.reviewCard,
+        commandPreview: vaultHandle.maskText(prepared.reviewCard.commandPreview),
+      };
+      const plan = planStore.create({
+        componentId: component.id,
+        sessionId,
+        normalized: prepared.normalized,
+        reviewCard: maskedCard,
+      });
+
+      sessionStore.save({
+        componentId: component.id,
+        sessionId,
+        status: 'pending_approval',
+        summary: { riskLevel: maskedCard.risk.level, planId: plan.planId },
+        pendingPlanId: plan.planId,
+      });
+
+      const pendingPlan = {
+        planId: plan.planId,
+        planHash: plan.planHash,
+        expiresAt: new Date(plan.expiresAt).toISOString(),
+        reviewCard: maskedCard,
+      };
+
+      const resolution = await tryResolveApprovalInTerminal({
+        server,
+        capabilities,
+        componentId: component.id,
+        title: component.title,
+        sessionId,
+        pendingPlan,
+      });
+
+      if (resolution.outcome === 'approve') {
+        return await executeApprovedPlan(resolution.planId, resolution.planHash);
+      }
+      if (resolution.outcome === 'cancel') {
+        return cancelActionPlan(resolution.planId, resolution.reason);
+      }
+
+      return adaptToolOutput({
+        component,
+        sessionId,
+        capabilities,
+        resourceUri,
+        pendingPlan,
+      });
+    }
+
+    const result = component.execute
+      ? await component.execute(prepared.normalized, ctx)
+      : {
+          summary: {
+            title: component.title,
+            mode: 'presenter',
+          },
+          uiPayload: prepared.normalized,
+        };
+    const redactedPayload = component.redactOutput
+      ? component.redactOutput(result.uiPayload, vaultHandle)
+      : result.uiPayload;
+
+    sessionStore.save({
+      componentId: component.id,
+      sessionId,
+      status: 'completed',
+      summary: result.summary,
+      uiPayload: redactedPayload,
+    });
+
+    if (!capabilities.supportsUi) {
+      // toUiDocument 훅이 있으면 tui-overlay 수정 없이도 커스텀 컴포넌트를 24-bit 오버레이로 자동 렌더링
+      const overlayDoc = component.toUiDocument?.({
+        sessionId,
+        summary: result.summary,
+        uiPayload: redactedPayload,
+      });
+      const baseOverlayPayload =
+        redactedPayload && typeof redactedPayload === 'object'
+          ? (redactedPayload as Record<string, unknown>)
+          : undefined;
+      const overlayPayload = overlayDoc
+        ? { ...(baseOverlayPayload ?? {}), document: overlayDoc }
+        : baseOverlayPayload;
+
+      await tryRequestTerminalOverlay({
+        type: 'open_overlay',
+        session: {
+          componentId: component.id,
+          title: component.title,
+          sessionId,
+          status: 'completed',
+          summary: (result.summary ?? undefined) as Record<string, unknown> | undefined,
+          uiPayload: overlayPayload,
+        },
+      });
+    }
+
+    return adaptToolOutput({
+      component,
+      sessionId,
+      capabilities,
+      resourceUri,
+      summary: result.summary,
+      uiPayload: redactedPayload,
+    });
+  };
+
+  const executeApprovedPlan = async (planId: string, planHash: string) => {
+    const plan = planStore.consumeForExecution(planId, planHash);
+    const component = componentMap.get(plan.componentId);
+    if (!component) {
+      throw new Error(`알 수 없는 컴포넌트입니다: ${plan.componentId}`);
+    }
+    const capabilities = detectHostCapabilities(server);
+    const vaultHandle = vault.forSession(plan.sessionId);
+    const ctx = {
+      sessionId: plan.sessionId,
+      vault: vaultHandle,
+      hostSupportsUi: capabilities.supportsUi,
+      hostSupportsElicitation: capabilities.supportsElicitation,
+    };
+
+    const result = component.execute
+      ? await component.execute(plan.normalized, ctx)
+      : {
+          summary: {
+            title: component.title,
+            mode: 'presenter',
+          },
+          uiPayload: plan.normalized,
+        };
+    const redactedPayload = component.redactOutput
+      ? component.redactOutput(result.uiPayload, vaultHandle)
+      : result.uiPayload;
+
+    sessionStore.save({
+      componentId: component.id,
+      sessionId: plan.sessionId,
+      status: 'completed',
+      summary: result.summary,
+      uiPayload: redactedPayload,
+    });
+
+    return adaptToolOutput({
+      component,
+      sessionId: plan.sessionId,
+      capabilities,
+      resourceUri: `ui://${component.id}/view.html`,
+      summary: result.summary,
+      uiPayload: redactedPayload,
+    });
+  };
+
+  const cancelActionPlan = (planId: string, reason?: string) => {
+    const plan = planStore.cancel(planId, reason);
+    const finalReason = reason ?? '사용자가 취소했습니다.';
+    sessionStore.save({
+      componentId: plan.componentId,
+      sessionId: plan.sessionId,
+      status: 'cancelled',
+      summary: { planId: plan.planId, cancelled: true, reason: finalReason },
+    });
+    const capabilities = detectHostCapabilities(server);
+    const text = capabilities.supportsUi
+      ? `승인 계획(${plan.planId})이 취소되었습니다.${reason ? ` 사유: ${reason}` : ''}`
+      : renderTerminalCard({
+          header: `[CANCELLED] ${plan.componentId} · 실행 취소됨`,
+          meta: [
+            { label: '계획 ID', value: plan.planId },
+            { label: '세션 ID', value: plan.sessionId },
+          ],
+          sections: [
+            {
+              title: '취소 사유',
+              lines: [`• ${finalReason}`],
+            },
+          ],
+        });
+    const cancelSummary = { planId: plan.planId, cancelled: true, reason: finalReason };
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text,
+        },
+      ],
+      structuredContent: {
+        componentId: plan.componentId,
+        sessionId: plan.sessionId,
+        planId: plan.planId,
+        status: 'cancelled',
+        reason: finalReason,
+      },
+      _meta: {
+        agentUiPayload: {
+          componentId: plan.componentId,
+          sessionId: plan.sessionId,
+          status: 'cancelled',
+          summary: cancelSummary,
+        },
+      },
+    };
+  };
+
+  // 1) 컴포넌트별 Tool + ui:// Resource 등록 (런타임 핫-리로드 지원)
+  const registerComponent = (component: AnyComponentDefinition) => {
+    const resourceUri = `ui://${component.id}/view.html`;
+    const toolName = `open_${component.id.replace(/-/g, '_')}`;
+
+    const existing = registeredHandles.get(component.id);
+    if (existing) {
+      existing.tool.remove();
+      existing.resource.remove();
+      registeredHandles.delete(component.id);
+    }
+
+    componentMap.set(component.id, component);
+
+    // MCP Apps Resource 등록
+    const resource = registerAppResource(
+      server,
+      resourceUri,
+      resourceUri,
+      { mimeType: RESOURCE_MIME_TYPE },
+      async () => {
+        const current = componentMap.get(component.id) ?? component;
+        const html = await readUiBundleOrFallback(current.uiEntryPath, current.title);
+        return {
+          contents: [
+            {
+              uri: resourceUri,
+              mimeType: RESOURCE_MIME_TYPE,
+              text: html,
+              _meta: current.csp
+                ? {
+                    ui: {
+                      csp: {
+                        connectDomains: current.csp.connectDomains ?? [],
+                        resourceDomains: current.csp.resourceDomains ?? [],
+                      },
+                    },
+                  }
+                : undefined,
+            },
+          ],
+        };
+      },
+    );
+
+    // 주의: confirmed 같은 승인 플래그는 절대 LLM 스키마에 노출하지 않는다.
+    const toolShape =
+      component.inputSchema instanceof z.ZodObject
+        ? { ...component.inputSchema.shape }
+        : { payload: component.inputSchema.optional() };
+
+    const toolMeta: Record<string, unknown> = {
+      ui: {
+        resourceUri,
+        visibility: ['model', 'app'],
+      },
+    };
+    if (component.entrypoints && component.entrypoints.length > 0) {
+      toolMeta['com.google.antigravity/ui'] = {
+        entrypoints: component.entrypoints,
+      };
+    }
+
+    const tool = registerAppTool(
+      server,
+      toolName,
+      {
+        title: component.title,
+        description: component.description,
+        inputSchema: toolShape,
+        _meta: toolMeta,
+      },
+      async (args: Record<string, unknown>) => {
+        const current = componentMap.get(component.id) ?? component;
+        const innerArgs =
+          current.inputSchema instanceof z.ZodObject
+            ? args
+            : ((args.payload ?? {}) as Record<string, unknown>);
+        return await runComponentTool(current, innerArgs);
+      },
+    );
+
+    registeredHandles.set(component.id, { tool, resource });
+  };
+
+  for (const component of components) {
+    registerComponent(component);
+  }
+
+  const syncComponents = (nextComponents: AnyComponentDefinition[]): ComponentSyncResult => {
+    const added: string[] = [];
+    const updated: string[] = [];
+    const removed: string[] = [];
+    const nextIds = new Set(nextComponents.map((c) => c.id));
+
+    for (const [id, handle] of Array.from(registeredHandles.entries())) {
+      if (!nextIds.has(id)) {
+        handle.tool.remove();
+        handle.resource.remove();
+        registeredHandles.delete(id);
+        componentMap.delete(id);
+        removed.push(id);
+      }
+    }
+
+    for (const comp of nextComponents) {
+      const existed = registeredHandles.has(comp.id);
+      registerComponent(comp);
+      if (existed) updated.push(comp.id);
+      else added.push(comp.id);
+    }
+
+    if ((added.length > 0 || updated.length > 0 || removed.length > 0) && server.isConnected()) {
+      server.sendToolListChanged();
+      server.sendResourceListChanged();
+    }
+
+    return { added, updated, removed };
+  };
+
+  // 2) 공통 승인 도구 (UI 전용: visibility ["app"] — LLM 직접 승인 원천 차단)
+  registerAppTool(
+    server,
+    'approve_action_plan',
+    {
+      title: 'Approve Action Plan (UI Only)',
+      description: '사용자가 UI에서 명시적으로 승인한 불변 ActionPlan을 정확히 1회 실행합니다.',
+      inputSchema: {
+        planId: z.string().min(1),
+        planHash: z.string().min(1),
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    async ({ planId, planHash }) => await executeApprovedPlan(planId, planHash),
+  );
+
+  // 3) 공통 취소 도구 (UI 전용)
+  registerAppTool(
+    server,
+    'cancel_action_plan',
+    {
+      title: 'Cancel Action Plan (UI Only)',
+      description: '사용자가 UI에서 승인 대기 중인 ActionPlan을 취소합니다.',
+      inputSchema: {
+        planId: z.string().min(1),
+        reason: z.string().optional(),
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    async ({ planId, reason }) => cancelActionPlan(planId, reason),
+  );
+
+  // 4) UI 전용 페이로드 재조회 도구 (_meta 격리가 안 되는 호스트 대비)
+  registerAppTool(
+    server,
+    'get_ui_payload',
+    {
+      title: 'Get UI Payload (UI Only)',
+      description: 'UI 렌더링용 상세 페이로드(마스킹 적용)를 조회합니다.',
+      inputSchema: {
+        componentId: z.string().min(1),
+        sessionId: z.string().min(1),
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    async ({ componentId, sessionId }) => {
+      const snap = sessionStore.get(componentId, sessionId);
+      return {
+        content: [{ type: 'text' as const, text: snap ? 'UI payload loaded.' : 'Session not found.' }],
+        _meta: {
+          agentUiPayload: snap
+            ? {
+                componentId: snap.componentId,
+                sessionId: snap.sessionId,
+                status: snap.status,
+                summary: snap.summary,
+                uiPayload: snap.uiPayload,
+              }
+            : null,
+        },
+      };
+    },
+  );
+
+  // 4-2) UI 전용 범용 액션 제출 도구 (Action-Out: 사용자 선택/입력 결과를 세션과 모델로 역전달)
+  registerAppTool(
+    server,
+    'submit_ui_action',
+    {
+      title: 'Submit UI Action (UI Only)',
+      description: 'UI에서 사용자가 선택한 항목·폼 입력·버튼 액션을 세션에 기록하고 필요 시 컴포넌트 액션 훅을 실행합니다.',
+      inputSchema: {
+        componentId: z.string().min(1),
+        sessionId: z.string().min(1),
+        actionId: z.string().min(1),
+        payload: z.record(z.string(), z.unknown()).optional(),
+        note: z.string().optional(),
+      },
+      _meta: {
+        ui: {
+          visibility: ['app'],
+        },
+      },
+    },
+    async ({ componentId, sessionId, actionId, payload, note }) => {
+      const component = componentMap.get(componentId);
+      const capabilities = detectHostCapabilities(server);
+      const vaultHandle = vault.forSession(sessionId);
+      const prev = sessionStore.get(componentId, sessionId);
+      const recordedAction = {
+        actionId,
+        payload,
+        note,
+        submittedAt: new Date().toISOString(),
+      };
+
+      let nextSummary: unknown = prev?.summary ?? { componentId, actionId };
+      let nextUiPayload = prev?.uiPayload;
+
+      if (component?.onUiAction) {
+        const res = await component.onUiAction(
+          { actionId, payload, note },
+          {
+            sessionId,
+            vault: vaultHandle,
+            hostSupportsUi: capabilities.supportsUi,
+            hostSupportsElicitation: capabilities.supportsElicitation,
+          },
+        );
+        nextSummary = res.summary;
+        nextUiPayload = component.redactOutput
+          ? component.redactOutput(res.uiPayload, vaultHandle)
+          : res.uiPayload;
+      }
+
+      sessionStore.save({
+        componentId,
+        sessionId,
+        status: 'completed',
+        summary: nextSummary,
+        uiPayload: nextUiPayload,
+        lastAction: recordedAction,
+      });
+
+      const resourceUri = `ui://${componentId}/view.html`;
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: `[UI Action] ${componentId}/${actionId}${note ? ` — ${note}` : ''}`,
+          },
+        ],
+        structuredContent: {
+          componentId,
+          sessionId,
+          status: 'completed',
+          summary: nextSummary,
+          lastAction: recordedAction,
+        },
+        _meta: {
+          ui: { resourceUri },
+          agentUiPayload: {
+            componentId,
+            sessionId,
+            status: 'completed',
+            summary: nextSummary,
+            uiPayload: nextUiPayload,
+            lastAction: recordedAction,
+          },
+        },
+      };
+    },
+  );
+
+  // 5) 범용 선언형 UI 렌더링 도구 (스킬·에이전트가 빌드 없이 차트/테이블/KV/로그/Diff/콜아웃을 즉시 시각화)
+  const universalResourceUri = 'ui://universal/view.html';
+  registerAppResource(
+    server,
+    universalResourceUri,
+    universalResourceUri,
+    { mimeType: RESOURCE_MIME_TYPE },
+    async () => {
+      const html = await readUiBundleOrFallback(UNIVERSAL_UI_ENTRY_PATH, 'Universal Agent UI');
+      return {
+        contents: [
+          {
+            uri: universalResourceUri,
+            mimeType: RESOURCE_MIME_TYPE,
+            text: html,
+          },
+        ],
+      };
+    },
+  );
+
+  registerAppTool(
+    server,
+    'render_ui',
+    {
+      title: 'Render Declarative UI',
+      description:
+        '선언형 블록(chart, kv, table, code, diff, callout, actions, form)으로 구성된 개발자 UI(Datadog 메트릭, K8s 상태, 로그, 인터랙티브 폼/액션 등)를 GUI 패널 및 단일 터미널 24-bit TrueColor 오버레이/유니코드 카드로 즉시 렌더링합니다.',
+      inputSchema: UiDocumentInputSchema.shape,
+      _meta: {
+        ui: {
+          resourceUri: universalResourceUri,
+          visibility: ['model', 'app'],
+        },
+      },
+    },
+    async (rawArgs: Record<string, unknown>) => {
+      const doc = parseUiDocument(rawArgs);
+      const capabilities = detectHostCapabilities(server);
+      const sessionId =
+        doc.sessionId && doc.sessionId.length > 0
+          ? doc.sessionId
+          : `sess_${crypto.randomBytes(8).toString('hex')}`;
+
+      const summary = {
+        title: doc.title,
+        subtitle: doc.subtitle,
+        status: doc.status ?? 'info',
+        blockCount: doc.blocks.length,
+        blockTypes: doc.blocks.map((b) => b.type),
+      };
+      const uiPayload = { document: doc };
+
+      sessionStore.save({
+        componentId: 'universal',
+        sessionId,
+        status: 'completed',
+        summary,
+        uiPayload,
+      });
+
+      if (!capabilities.supportsUi) {
+        await tryRequestTerminalOverlay({
+          type: 'open_overlay',
+          session: {
+            componentId: 'universal',
+            title: doc.title,
+            sessionId,
+            status: 'completed',
+            summary,
+            uiPayload,
+          },
+        });
+      }
+
+      const text = capabilities.supportsUi
+        ? `[${(doc.status ?? 'info').toUpperCase()}] ${doc.title}${doc.subtitle ? ` (${doc.subtitle})` : ''} · ${doc.blocks.length}개 블록 렌더링 완료`
+        : renderUiDocumentCard(doc, sessionId);
+
+      return {
+        content: [{ type: 'text' as const, text }],
+        structuredContent: {
+          componentId: 'universal',
+          sessionId,
+          status: 'completed',
+          summary,
+        },
+        _meta: {
+          ui: { resourceUri: universalResourceUri },
+          agentUiPayload: {
+            componentId: 'universal',
+            sessionId,
+            status: 'completed',
+            summary,
+            uiPayload,
+          },
+        },
+      };
+    },
+  );
+
+  // 6) 세션 상태 역동기화 도구 (LLM 호출 가능 · 마스킹된 요약 스냅샷만 반환)
+  server.tool(
+    'get_ui_session_state',
+    '이전 UI 인터랙션의 최신 마스킹된 세션 상태를 조회합니다. (동일 MCP 서버 프로세스 수명 내 유지)',
+    {
+      componentId: z.string().optional(),
+      sessionId: z.string().optional(),
+    },
+    async ({ componentId, sessionId }) => {
+      if (componentId && sessionId) {
+        const snap = sessionStore.get(componentId, sessionId);
+        if (!snap) {
+          return {
+            content: [{ type: 'text' as const, text: '해당 세션을 찾을 수 없거나 만료되었습니다.' }],
+          };
+        }
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(
+                {
+                  componentId: snap.componentId,
+                  sessionId: snap.sessionId,
+                  status: snap.status,
+                  summary: snap.summary,
+                  ...(snap.lastAction ? { lastAction: snap.lastAction } : {}),
+                  updatedAt: new Date(snap.updatedAt).toISOString(),
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+
+      const latest = sessionStore.listLatest(5).map((snap) => ({
+        componentId: snap.componentId,
+        sessionId: snap.sessionId,
+        status: snap.status,
+        summary: snap.summary,
+        ...(snap.lastAction ? { lastAction: snap.lastAction } : {}),
+        updatedAt: new Date(snap.updatedAt).toISOString(),
+      }));
+
+      return {
+        content: [{ type: 'text' as const, text: JSON.stringify(latest, null, 2) }],
+      };
+    },
+  );
+
+  return { server, planStore, sessionStore, vault, syncComponents };
+}
