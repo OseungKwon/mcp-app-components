@@ -11,14 +11,20 @@ description: "mcp-app-components에 새로운 커스텀 UI 컴포넌트를 추�
 
 ## 절차
 
-### 1. 기존 목록 확인 (재사용 우선)
-새 컴포넌트를 바로 만들기 전에 현재 사용 가능한 도구와 블록을 먼저 확인한다.
+### 1. 기존 목록 확인 및 프리셋 활성화 (재사용 우선)
+새 컴포넌트를 바로 만들기 전에 현재 활성화된 컴포넌트와 선택 가능한 내장 프리셋을 먼저 확인한다.
 ```bash
 cd /Users/oseungkwon/.gemini/antigravity/scratch/agent-ui-runtime
 npm run list:components
 ```
-- 사용자가 "어떤 컴포넌트가 있어?" 또는 "목록 보여줘"라고 물으면 위 결과를 요약해 안내한다.
-- 기존 `render_ui` 블록 8종(`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`)이나 기존 커스텀 컴포넌트로 충분히 해결할 수 있으면 굳이 새 컴포넌트를 만들지 않고 재사용을 먼저 제안한다.
+- 기본 실행 시에는 범용 도구(`render_ui`, `get_ui_session_state`)만 활성화되어 있으며, 내장 프리셋(`aws-cli-reviewer`, `curl-viewer`, `pr-reviewer`, `sql-result-viewer`)은 Opt-in으로 필요할 때 추가한다.
+- 사용자가 "어떤 컴포넌트가 있어?"라고 물으면 `enabled` / `available` 상태와 `render_ui` 블록 8종을 함께 안내한다.
+- 원하는 기능이 내장 프리셋(`available`)에 이미 있으면 새로 만들지 말고 아래 명령으로 즉시 활성화한다(`mcp-app-components.json` 갱신 + 핫 리로드):
+```bash
+npm run add:component -- <preset-id>
+# 비활성화: npm run remove:component -- <preset-id>
+```
+- 기존 `render_ui` 블록 8종(`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`)으로 충분히 해결할 수 있으면 커스텀 컴포넌트 없이 `render_ui` 재사용을 먼저 제안한다.
 
 ### 2. 시안 2~3안 제시 및 방식 확정 (모호하거나 복잡한 요구사항일 때)
 요구사항이 열려 있거나 한 번에 레이아웃·인터랙션을 단정하기 어려운 경우, 바로 `create:component`를 실행하지 않고 **2~3개 안을 비교 제시**한다.
