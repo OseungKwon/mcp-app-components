@@ -1,4 +1,4 @@
-import { AlertBanner, useAgentUiBridge } from '@agent-ui/ui-kit';
+import { AlertBanner, DiffView, useAgentUiBridge } from '@agent-ui/ui-kit';
 import React, { useMemo, useState } from 'react';
 
 type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
@@ -10,6 +10,7 @@ interface FileChange {
   reason?: string;
   additions?: number;
   deletions?: number;
+  diff?: string;
 }
 
 interface UiPayload {
@@ -71,8 +72,13 @@ export default function App() {
   const files = payload?.files ?? [];
 
   const [riskFilter, setRiskFilter] = useState<'all' | RiskLevel>('all');
+  const [expandedDiffs, setExpandedDiffs] = useState<Record<string, boolean>>({});
   const [decision, setDecision] = useState<ReviewDecision>('approve');
   const [comment, setComment] = useState('');
+
+  const toggleDiff = (filePath: string) => {
+    setExpandedDiffs((prev) => ({ ...prev, [filePath]: !prev[filePath] }));
+  };
 
   const riskCounts = useMemo(() => {
     const counts: Record<RiskLevel, number> = { critical: 0, high: 0, medium: 0, low: 0 };
@@ -229,10 +235,25 @@ export default function App() {
                             </span>
                           )}
                           <span className={meta.badgeClass}>{meta.label}</span>
+                          {file.diff && (
+                            <button
+                              type="button"
+                              className="ui-btn ui-btn-ghost"
+                              style={{ padding: '2px 8px', fontSize: 11 }}
+                              onClick={() => toggleDiff(file.path)}
+                            >
+                              {expandedDiffs[file.path] ? 'Diff 접기' : 'Diff 보기'}
+                            </button>
+                          )}
                         </div>
                       </div>
                       {file.reason && (
                         <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{file.reason}</div>
+                      )}
+                      {file.diff && expandedDiffs[file.path] && (
+                        <div style={{ marginTop: 4 }}>
+                          <DiffView diff={file.diff} />
+                        </div>
                       )}
                     </div>
                   );

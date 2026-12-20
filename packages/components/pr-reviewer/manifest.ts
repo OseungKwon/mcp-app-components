@@ -13,6 +13,7 @@ const fileChangeSchema = z.object({
   reason: z.string().optional().describe('위험도 판단 근거 또는 변경 요약'),
   additions: z.number().int().nonnegative().optional().describe('추가된 줄 수'),
   deletions: z.number().int().nonnegative().optional().describe('삭제된 줄 수'),
+  diff: z.string().optional().describe('파일의 unified diff 내용'),
 });
 
 const inputSchema = z.object({
@@ -105,6 +106,16 @@ const component: ComponentDefinition<Input, Input, Summary, UiPayload> = {
         return [file.path, RISK_LABEL[file.risk], diffStat, file.reason ?? ''];
       }),
     });
+
+    for (const file of files) {
+      if (file.diff && file.diff.trim().length > 0) {
+        blocks.push({
+          type: 'diff',
+          title: `Diff · ${file.path}`,
+          lines: file.diff.split('\n').slice(0, 60),
+        });
+      }
+    }
 
     blocks.push({
       type: 'form',
