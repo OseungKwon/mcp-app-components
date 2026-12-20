@@ -76,7 +76,6 @@ const component: ComponentDefinition<Input, Normalized, Summary, UiPayload> = {
   description: '${title} 커스텀 실행 컴포넌트 (승인 게이트 포함).',
   inputSchema,
   uiEntryPath: path.join(__dirname, '..', 'dist', 'index.html'),
-  entrypoints: [{ type: 'aux_pane', title: '${title}' }],
   emptyLaunchHint: '${title}가 열렸습니다. 에이전트에 작업을 요청하면 승인 카드가 표시됩니다.',
   isEmptyInput: (input) => !input.target,
   prepare: async (input) => {
@@ -173,7 +172,6 @@ const component: ComponentDefinition<Input, Input, Summary, UiPayload> = {
   description: '${title} 커스텀 UI 컴포넌트 (외부 도구 데이터를 받아 시각화하고 사용자 선택 결과를 반환합니다).',
   inputSchema,
   uiEntryPath: path.join(__dirname, '..', 'dist', 'index.html'),
-  entrypoints: [{ type: 'aux_pane', title: '${title}' }],
   emptyLaunchHint: '${title}가 열렸습니다. 에이전트가 데이터를 전달하면 여기에 표시됩니다.',
   isEmptyInput: (input) => !input.heading && (!input.items || input.items.length === 0),
   // prepare / execute 생략 시 Presenter(Data-In) 모드로 입력이 UI 페이로드로 그대로 전달됩니다.

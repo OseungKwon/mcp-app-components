@@ -892,8 +892,8 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         },
         'com.google.antigravity/ui': {
           entrypoints: [
-            { type: 'aux_pane', title: 'Component Manager' },
-            { type: 'global', title: 'Component Manager' },
+            { type: 'aux_pane', title: 'Settings' },
+            { type: 'global', title: 'Settings' },
           ],
         },
       },
