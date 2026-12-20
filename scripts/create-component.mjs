@@ -390,13 +390,13 @@ async function main() {
         main: './dist-server/manifest.js',
         exports: {
           '.': {
-            types: './dist-server/manifest.d.ts',
             import: './dist-server/manifest.js',
           },
         },
         scripts: {
           'build:ui': 'vite build',
-          'build:server': 'tsc -p tsconfig.server.json',
+          'build:server':
+            'esbuild manifest.ts --bundle --platform=node --format=esm --target=node20 --packages=external --sourcemap --outfile=dist-server/manifest.js',
           build: 'npm run build:ui && npm run build:server',
           typecheck: 'tsc -p tsconfig.json --noEmit',
         },
@@ -429,19 +429,6 @@ async function main() {
           noEmit: true,
         },
         include: ['*.ts', 'view/**/*.ts', 'view/**/*.tsx'],
-      },
-      null,
-      2,
-    ) + '\n',
-    'tsconfig.server.json': JSON.stringify(
-      {
-        extends: '../../../tsconfig.base.json',
-        compilerOptions: {
-          outDir: './dist-server',
-          rootDir: '.',
-        },
-        include: ['*.ts'],
-        exclude: ['*.test.ts', 'vite.config.ts'],
       },
       null,
       2,

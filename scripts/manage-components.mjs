@@ -2,9 +2,9 @@
 /**
  * 내장 프리셋 및 커스텀 컴포넌트 활성화/비활성화 CLI (mcp-app-components.json 관리).
  * 사용법:
- *   npm run add:component -- curl-viewer pr-reviewer
+ *   npm run add:component -- command-reviewer
  *   npm run add:component -- --all
- *   npm run remove:component -- curl-viewer
+ *   npm run remove:component -- command-reviewer
  *   npm run remove:component -- --all
  */
 import fs from 'node:fs/promises';

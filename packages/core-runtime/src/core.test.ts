@@ -194,25 +194,25 @@ test('inspectComponentCatalog returns previews and mutateComponentCatalog protec
 
   try {
     const initial = await inspectComponentCatalog({ configPath });
-    assert.ok(initial.totalCount >= 4);
-    const curlItem = initial.items.find((it) => it.id === 'curl-viewer');
-    assert.ok(curlItem);
-    assert.equal(curlItem.builtin, true);
-    assert.ok(curlItem.previewDocument.blocks.length > 0);
-    assert.ok(curlItem.previewTerminalCard.includes('cURL Viewer'));
+    assert.ok(initial.totalCount >= 1);
+    const cmdItem = initial.items.find((it) => it.id === 'command-reviewer');
+    assert.ok(cmdItem);
+    assert.equal(cmdItem.builtin, true);
+    assert.ok(cmdItem.previewDocument.blocks.length > 0);
+    assert.ok(cmdItem.previewTerminalCard.includes('Command Reviewer'));
 
-    await mutateComponentCatalog({ action: 'enable', componentId: 'curl-viewer', configPath });
+    await mutateComponentCatalog({ action: 'enable', componentId: 'command-reviewer', configPath });
     const afterEnable = await inspectComponentCatalog({ configPath });
-    assert.equal(afterEnable.items.find((it) => it.id === 'curl-viewer')?.enabled, true);
+    assert.equal(afterEnable.items.find((it) => it.id === 'command-reviewer')?.enabled, true);
 
     await assert.rejects(
-      () => mutateComponentCatalog({ action: 'delete', componentId: 'curl-viewer', configPath }),
+      () => mutateComponentCatalog({ action: 'delete', componentId: 'command-reviewer', configPath }),
       /내장 프리셋/,
     );
 
-    await mutateComponentCatalog({ action: 'disable', componentId: 'curl-viewer', configPath });
+    await mutateComponentCatalog({ action: 'disable', componentId: 'command-reviewer', configPath });
     const afterDisable = await inspectComponentCatalog({ configPath });
-    assert.equal(afterDisable.items.find((it) => it.id === 'curl-viewer')?.enabled, false);
+    assert.equal(afterDisable.items.find((it) => it.id === 'command-reviewer')?.enabled, false);
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }

@@ -11,10 +11,7 @@ import type { UiDocument } from './protocol.js';
 import type { AnyComponentDefinition } from './types.js';
 
 export const BUILTIN_PRESET_IDS = new Set([
-  'aws-cli-reviewer',
-  'curl-viewer',
-  'pr-reviewer',
-  'sql-result-viewer',
+  'command-reviewer',
 ]);
 
 export interface ComponentCatalogItem {
@@ -40,121 +37,40 @@ export interface ComponentCatalogSnapshot {
 }
 
 const PRESET_SAMPLES: Record<string, { samplePrompt: string; document: UiDocument }> = {
-  'aws-cli-reviewer': {
-    samplePrompt: 'EC2 보안 그룹 변경 전에 AWS CLI 리뷰어로 diff랑 롤백 명령 확인해줘',
+  'command-reviewer': {
+    samplePrompt: '프로덕션 API 재시작 명령 실행 전에 Command Reviewer로 위험도랑 롤백 명령 확인해줘',
     document: {
-      title: 'AWS CLI Reviewer · ec2 authorize-security-group-ingress',
-      subtitle: 'ap-northeast-2 · sg-0a1b2c3d4e',
+      title: 'Command Reviewer · 프로덕션 API 롤링 재시작',
+      subtitle: 'kubernetes · /workspace/api',
       status: 'warn',
       tags: [
-        { label: 'HIGH RISK', tone: 'red' },
+        { label: 'KUBERNETES', tone: 'gray' },
+        { label: 'HIGH', tone: 'red' },
         { label: 'APPROVAL REQUIRED', tone: 'amber' },
       ],
       blocks: [
         {
+          type: 'code',
+          title: '실행 예정 명령어',
+          language: 'bash',
+          content: 'kubectl rollout restart deployment/api -n production',
+        },
+        {
           type: 'kv',
           title: '실행 검토 요약',
           items: [
-            { key: '명령', value: 'aws ec2 authorize-security-group-ingress --group-id sg-0a1b2c3d4e --port 443' },
-            { key: '예상 비용', value: '$0 / month (verified)', tone: 'ok' },
-            { key: '롤백 명령', value: 'aws ec2 revoke-security-group-ingress --group-id sg-0a1b2c3d4e --port 443' },
+            { key: '위험도', value: 'HIGH · 클러스터 워크로드 재시작', tone: 'warn' },
+            { key: '영향 대상', value: 'production/deployment/api' },
+            { key: '롤백 명령', value: 'kubectl rollout undo deployment/api -n production' },
           ],
         },
         {
           type: 'diff',
-          title: 'Security Group Diff',
+          title: '예상 변경 Diff',
           lines: [
-            '@@ inbound rules @@',
-            '  tcp:80  10.0.0.0/16 (existing)',
-            '+ tcp:443 10.0.0.0/16 (added)',
-          ],
-        },
-      ],
-    },
-  },
-  'curl-viewer': {
-    samplePrompt: 'POST https://api.example.com/v1/orders cURL 요청을 검사하고 실행해줘',
-    document: {
-      title: 'cURL Viewer · POST /v1/orders',
-      subtitle: 'https://api.example.com · 201 Created · 142ms',
-      status: 'ok',
-      tags: [
-        { label: 'POST', tone: 'amber' },
-        { label: 'MASKED AUTH', tone: 'blue' },
-      ],
-      blocks: [
-        {
-          type: 'kv',
-          title: '요청 헤더 (시크릿 마스킹)',
-          items: [
-            { key: 'Authorization', value: 'Bearer ****9f2a', masked: true },
-            { key: 'Content-Type', value: 'application/json' },
-            { key: 'Network Guard', value: 'Public HTTPS allowed', tone: 'ok' },
-          ],
-        },
-        {
-          type: 'code',
-          title: 'Response Body (JSON)',
-          language: 'json',
-          content: JSON.stringify({ orderId: 'ord_9481', status: 'created', amount: 42000 }, null, 2),
-        },
-      ],
-    },
-  },
-  'pr-reviewer': {
-    samplePrompt: '방금 조회한 PR #42 변경사항을 PR 리뷰어로 띄워줘',
-    document: {
-      title: '#42 Add opt-in preset loader and hot-reload',
-      subtitle: 'by @oseungkwon · main ← feat/opt-in-presets',
-      status: 'warn',
-      tags: [
-        { label: 'HIGH 1', tone: 'red' },
-        { label: 'LOW 2', tone: 'green' },
-      ],
-      blocks: [
-        {
-          type: 'table',
-          title: '변경 파일별 위험도',
-          columns: ['파일', '위험도', '변경량', '사유'],
-          rows: [
-            ['packages/core-runtime/src/component-loader.ts', 'HIGH', '+106 / -1', '런타임 로더 및 설정 감시 변경'],
-            ['scripts/manage-components.mjs', 'LOW', '+98 / -0', '신규 CLI 스크립트 추가'],
-          ],
-        },
-        {
-          type: 'diff',
-          title: 'Diff · component-loader.ts',
-          lines: [
-            '@@ -50,4 +50,8 @@',
-            '- export async function loadComponentsFromDisk() {',
-            '+ export async function loadComponentsFromDisk(options) {',
-            '+   const enabledIds = options?.enabledIds ?? "all";',
-          ],
-        },
-      ],
-    },
-  },
-  'sql-result-viewer': {
-    samplePrompt: '조회한 주문 쿼리 결과를 SQL 뷰어로 보여줘',
-    document: {
-      title: 'SQL Result Viewer · recent_orders',
-      subtitle: 'postgres-prod · 3 rows · 18ms',
-      status: 'ok',
-      blocks: [
-        {
-          type: 'code',
-          title: 'SQL',
-          language: 'sql',
-          content: 'SELECT id, customer, status, total_krw FROM orders ORDER BY created_at DESC LIMIT 3;',
-        },
-        {
-          type: 'table',
-          title: '조회 결과 (행 선택 가능)',
-          columns: ['id', 'customer', 'status', 'total_krw'],
-          rows: [
-            ['ord_9481', 'kim@example.com', 'PAID', '42000'],
-            ['ord_9480', 'lee@example.com', 'PENDING', '19500'],
-            ['ord_9479', 'park@example.com', 'PAID', '88000'],
+            '@@ deployment/api (production) @@',
+            '- LOG_LEVEL=debug',
+            '+ LOG_LEVEL=info',
           ],
         },
       ],

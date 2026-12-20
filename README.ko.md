@@ -56,19 +56,14 @@ React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바
 | `render_ui` | 선언형 | **기본 활성** | 8종 블록(`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`)으로 즉시 대시보드 렌더링 |
 | `open_component_manager` | 관리 UI | **기본 활성** | 컴포넌트 목록 탐색, GUI/터미널 프리뷰 확인, 프리셋 활성/비활성, 수정 요청, 커스텀 컴포넌트 삭제 |
 | `get_ui_session_state` | 유틸리티 | **기본 활성** | 최근 UI 세션의 마스킹된 상태 스냅샷 조회 |
-| `open_aws_cli_reviewer` | Executor | 선택 (`aws-cli-reviewer`) | AWS 리소스 변경 전 diff, 롤백 명령, 예상 비용, 출처(provenance)를 보여주고 승인 후 실행 |
-| `open_curl_viewer` | Executor | 선택 (`curl-viewer`) | HTTP/cURL 요청을 파싱·검사하고 실행 (상태 변경 및 사설망 요청은 승인 필요) |
-| `open_pr_reviewer` | Presenter | 선택 (`pr-reviewer`) | PR 파일별 위험도·diff를 탐색하고 리뷰 결정을 `submit_ui_action`으로 에이전트에 전달 |
-| `open_sql_result_viewer` | Presenter | 선택 (`sql-result-viewer`) | SQL 조회 결과를 표로 보여주고 선택한 행을 에이전트로 전달 |
+| `open_command_reviewer` | Executor | 선택 (`command-reviewer`) | `git`, `kubectl`, `docker`, `terraform`, `aws`, `rm` 등 모든 셸/CLI 명령 실행 전 위험도·사이드이펙트·diff·롤백을 검토하고 승인 후 1회 실행 |
 
 ### 사용 예시
 
 | 에이전트 앱에서 입력 예시 | 호출 도구 | 동작 |
 |---|---|---|
-| *"POST https://api.example.com/v1/orders cURL 요청을 검사하고 실행해줘"* | `open_curl_viewer` | 헤더·바디 파싱 및 시크릿 마스킹 후 승인 게이트를 거쳐 실행 |
-| *"EC2 보안 그룹 변경 전에 AWS 리뷰어로 diff랑 롤백 명령 확인해줘"* | `open_aws_cli_reviewer` | dry-run diff, 롤백 명령, 예상 비용, 출처(provenance)를 표시하고 1회 승인 실행 |
-| *"방금 조회한 PR #42 변경사항을 PR 리뷰어로 띄워줘"* | `open_pr_reviewer` | 파일별 diff를 탐색하고 선택한 리뷰 액션을 `submit_ui_action`으로 에이전트에 전달 |
-| *"조회한 주문 쿼리 결과를 SQL 뷰어로 보여줘"* | `open_sql_result_viewer` | 표로 결과를 표시하고 사용자가 고른 행만 다음 작업으로 체이닝 |
+| *"`kubectl rollout restart deployment/api -n production` 실행 전에 검토해줘"* | `open_command_reviewer` | 위험도 분석, 시크릿 마스킹, 롤백 명령 추론, diff 확인 후 1회 승인 실행 |
+| *"컴포넌트 관리 열어서 프리셋 프리뷰 보여줘"* | `open_component_manager` | 프리셋·커스텀 컴포넌트 목록과 GUI/터미널 프리뷰를 보고 즉시 활성/비활성 |
 | *"checkout-api 최근 1시간 APM 지연시간과 에러율을 대시보드로 보여줘"* | `render_ui` | 별도 빌드 없이 `chart` + `kv` + `table` + `code` 블록으로 렌더링 ([datadog-ui 예시 스킬](./examples/skills/datadog-ui/SKILL.md)) |
 
 ## 설치 및 연결
@@ -89,14 +84,14 @@ MCP 클라이언트 설정(Claude Desktop, Cursor, Antigravity 등)에 서버를
       "args": [
         "/path/to/mcp-app-components/packages/core-runtime/dist/index.js",
         "--with",
-        "curl-viewer,pr-reviewer"
+        "command-reviewer"
       ]
     }
   }
 }
 ```
 
-`mcp.json`을 수정하지 않고도 `npm run add:component -- curl-viewer`로 `mcp-app-components.json`을 갱신하면 실행 중인 서버에 핫 리로드로 즉시 반영됩니다. 커스텀 컴포넌트를 직접 추가하고 싶다면 [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) 또는 동봉된 [mcp-app-component 스킬](./skills/mcp-app-component/SKILL.md)을 참고하세요.
+`mcp.json`을 수정하지 않고도 `npm run add:component -- command-reviewer`로 `mcp-app-components.json`을 갱신하면 실행 중인 서버에 핫 리로드로 즉시 반영됩니다. 커스텀 컴포넌트를 직접 추가하고 싶다면 [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) 또는 동봉된 [mcp-app-component 스킬](./skills/mcp-app-component/SKILL.md)을 참고하세요.
 
 ## 저장소 구조
 

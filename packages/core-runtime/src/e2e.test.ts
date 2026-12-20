@@ -54,15 +54,14 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
     const toolsResp = await pair.client.listTools();
     const byName = new Map(toolsResp.tools.map((t) => [t.name, t]));
 
-    assert.ok(byName.has('open_curl_viewer'));
-    assert.ok(byName.has('open_aws_cli_reviewer'));
+    assert.ok(byName.has('open_command_reviewer'));
     assert.ok(byName.has('approve_action_plan'));
     assert.ok(byName.has('cancel_action_plan'));
     assert.ok(byName.has('get_ui_payload'));
     assert.ok(byName.has('get_ui_session_state'));
 
     // LLM 입력 스키마에 confirmed 및 openInBrowser 플래그가 없어야 함
-    for (const toolName of ['open_curl_viewer', 'open_aws_cli_reviewer']) {
+    for (const toolName of ['open_command_reviewer']) {
       const props = (byName.get(toolName)?.inputSchema.properties ?? {}) as Record<string, unknown>;
       assert.equal('confirmed' in props, false, `${toolName} must not expose confirmed`);
       assert.equal('openInBrowser' in props, false, `${toolName} must not expose openInBrowser`);
@@ -79,19 +78,18 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
     );
 
     // ui:// 리소스 반환 확인
-    const res = await pair.client.readResource({ uri: 'ui://aws-cli-reviewer/view.html' });
+    const res = await pair.client.readResource({ uri: 'ui://command-reviewer/view.html' });
     assert.equal(res.contents[0]?.mimeType, RESOURCE_MIME_TYPE);
     assert.ok(typeof res.contents[0]?.text === 'string' && res.contents[0].text.includes('<!doctype html>'));
 
-    // 1단계: AWS 변경 제안 → 승인 대기
+    // 1단계: 명령 실행 제안 → 승인 대기
     const proposeRes = await pair.client.callTool({
-      name: 'open_aws_cli_reviewer',
+      name: 'open_command_reviewer',
       arguments: {
-        service: 'ec2',
-        operation: 'stop-instances',
-        resourceId: 'i-0test123',
-        region: 'ap-northeast-2',
-        sessionId: 'e2e-aws-1',
+        command: 'kubectl rollout restart deployment/api -n production',
+        title: '프로덕션 API 재시작',
+        dryRun: true,
+        sessionId: 'e2e-cmd-1',
       },
     });
     const structured = proposeRes.structuredContent as {
@@ -108,7 +106,7 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
     assert.equal(structured.status, 'pending_approval');
     assert.equal(structured.riskLevel, 'high');
     assert.ok(metaPayload?.pendingPlan?.planHash.startsWith('sha256:'));
-    assert.ok(metaPayload?.pendingPlan?.reviewCard.rollback?.value?.includes('start-instances'));
+    assert.ok(metaPayload?.pendingPlan?.reviewCard.rollback?.value?.includes('rollout undo'));
 
     const { planId, planHash } = metaPayload!.pendingPlan!;
 
@@ -137,7 +135,7 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
     // 5단계: get_ui_session_state 역동기화 확인
     const stateRes = await pair.client.callTool({
       name: 'get_ui_session_state',
-      arguments: { componentId: 'aws-cli-reviewer', sessionId: 'e2e-aws-1' },
+      arguments: { componentId: 'command-reviewer', sessionId: 'e2e-cmd-1' },
     });
     const stateText = (stateRes.content as Array<{ text: string }>)[0]?.text ?? '';
     const parsedState = JSON.parse(stateText) as { status: string; summary: { executed: boolean } };
@@ -152,16 +150,14 @@ test('E2E CLI host (no UI, no elicitation): returns Unicode terminal card fallba
   const pair = await connectTestPair({});
   try {
     const res = await pair.client.callTool({
-      name: 'open_aws_cli_reviewer',
+      name: 'open_command_reviewer',
       arguments: {
-        service: 'ec2',
-        operation: 'terminate-instances',
-        resourceId: 'i-0danger',
-        region: 'ap-northeast-2',
+        command: 'terraform destroy -auto-approve',
+        dryRun: true,
       },
     });
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('╭─ [CRITICAL] AWS CLI Reviewer · 사용자 승인 대기'));
+    assert.ok(text.includes('╭─ [CRITICAL] Command Reviewer · 사용자 승인 대기'));
     assert.ok(text.includes('자동 롤백 불가'));
     assert.ok(text.includes('agent-ui-overlay'));
     assert.equal(/\u001b\[/.test(text), false);
@@ -185,26 +181,24 @@ test('E2E CLI host with MCP Elicitation: accept (confirm=true) executes plan in 
 
   try {
     const res = await pair.client.callTool({
-      name: 'open_aws_cli_reviewer',
+      name: 'open_command_reviewer',
       arguments: {
-        service: 'ec2',
-        operation: 'stop-instances',
-        resourceId: 'i-0elicit-ok',
-        region: 'ap-northeast-2',
+        command: 'kubectl rollout restart deployment/api -n production',
+        dryRun: true,
         sessionId: 'e2e-elicit-ok',
       },
     });
 
-    assert.ok(receivedMessage.includes('╭─ [HIGH] AWS CLI Reviewer · 사용자 승인 대기'));
-    assert.ok(receivedMessage.includes('aws ec2 stop-instances'));
+    assert.ok(receivedMessage.includes('╭─ [HIGH] Command Reviewer · 사용자 승인 대기'));
+    assert.ok(receivedMessage.includes('kubectl rollout restart'));
 
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('[EXECUTED] AWS CLI Reviewer'));
+    assert.ok(text.includes('Command Reviewer'));
     assert.equal((res.structuredContent as { executed: boolean }).executed, true);
 
     const stateRes = await pair.client.callTool({
       name: 'get_ui_session_state',
-      arguments: { componentId: 'aws-cli-reviewer', sessionId: 'e2e-elicit-ok' },
+      arguments: { componentId: 'command-reviewer', sessionId: 'e2e-elicit-ok' },
     });
     const parsed = JSON.parse((stateRes.content as Array<{ text: string }>)[0]?.text ?? '{}') as {
       status: string;
@@ -223,29 +217,27 @@ test('E2E CLI host with MCP Elicitation: decline or confirm=false cancels plan s
   });
   pair.client.setRequestHandler(ElicitRequestSchema, async () => ({
     action: 'accept',
-    content: { confirm: false, reason: '대상 인스턴스 재확인 필요' },
+    content: { confirm: false, reason: '대상 리소스 재확인 필요' },
   }));
 
   try {
     const res = await pair.client.callTool({
-      name: 'open_aws_cli_reviewer',
+      name: 'open_command_reviewer',
       arguments: {
-        service: 'ec2',
-        operation: 'terminate-instances',
-        resourceId: 'i-0elicit-cancel',
-        region: 'ap-northeast-2',
+        command: 'terraform destroy -auto-approve',
+        dryRun: true,
         sessionId: 'e2e-elicit-cancel',
       },
     });
 
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('[CANCELLED] aws-cli-reviewer · 실행 취소됨'));
-    assert.ok(text.includes('대상 인스턴스 재확인 필요'));
+    assert.ok(text.includes('[CANCELLED] command-reviewer · 실행 취소됨'));
+    assert.ok(text.includes('대상 리소스 재확인 필요'));
     assert.equal((res.structuredContent as { status: string }).status, 'cancelled');
 
     const stateRes = await pair.client.callTool({
       name: 'get_ui_session_state',
-      arguments: { componentId: 'aws-cli-reviewer', sessionId: 'e2e-elicit-cancel' },
+      arguments: { componentId: 'command-reviewer', sessionId: 'e2e-elicit-cancel' },
     });
     const parsed = JSON.parse((stateRes.content as Array<{ text: string }>)[0]?.text ?? '{}') as {
       status: string;
@@ -266,18 +258,16 @@ test('E2E CLI host with MCP Elicitation: error falls back to pending approval ca
 
   try {
     const res = await pair.client.callTool({
-      name: 'open_aws_cli_reviewer',
+      name: 'open_command_reviewer',
       arguments: {
-        service: 'ec2',
-        operation: 'stop-instances',
-        resourceId: 'i-0elicit-fallback',
-        region: 'ap-northeast-2',
+        command: 'kubectl rollout restart deployment/api -n production',
+        dryRun: true,
       },
     });
 
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
     assert.equal((res.structuredContent as { status: string }).status, 'pending_approval');
-    assert.ok(text.includes('╭─ [HIGH] AWS CLI Reviewer · 사용자 승인 대기'));
+    assert.ok(text.includes('╭─ [HIGH] Command Reviewer · 사용자 승인 대기'));
     assert.ok(text.includes('agent-ui-overlay'));
   } finally {
     await pair.close();
@@ -301,12 +291,10 @@ test('E2E GUI host with both UI and Elicitation: prioritizes MCP Apps UI over El
 
   try {
     const res = await pair.client.callTool({
-      name: 'open_aws_cli_reviewer',
+      name: 'open_command_reviewer',
       arguments: {
-        service: 'ec2',
-        operation: 'stop-instances',
-        resourceId: 'i-0gui-priority',
-        region: 'ap-northeast-2',
+        command: 'kubectl rollout restart deployment/api -n production',
+        dryRun: true,
       },
     });
     assert.equal(elicitCalled, false);
@@ -322,20 +310,16 @@ test('E2E Antigravity entrypoints: empty {} launch returns default view without 
   });
   try {
     const toolsResp = await pair.client.listTools();
-    const curlTool = toolsResp.tools.find((t) => t.name === 'open_curl_viewer');
-    const agyMeta = (curlTool?._meta as Record<string, unknown> | undefined)?.[
+    const cmdTool = toolsResp.tools.find((t) => t.name === 'open_command_reviewer');
+    const agyMeta = (cmdTool?._meta as Record<string, unknown> | undefined)?.[
       'com.google.antigravity/ui'
     ] as { entrypoints?: Array<{ type: string }> } | undefined;
     assert.ok(agyMeta?.entrypoints?.some((e) => e.type === 'aux_pane'));
     assert.ok(agyMeta?.entrypoints?.some((e) => e.type === 'global'));
 
-    const emptyCurl = await pair.client.callTool({ name: 'open_curl_viewer', arguments: {} });
-    assert.equal(emptyCurl.isError, undefined);
-    assert.equal((emptyCurl.structuredContent as { status: string }).status, 'empty');
-
-    const emptyAws = await pair.client.callTool({ name: 'open_aws_cli_reviewer', arguments: {} });
-    assert.equal(emptyAws.isError, undefined);
-    assert.equal((emptyAws.structuredContent as { status: string }).status, 'empty');
+    const emptyCmd = await pair.client.callTool({ name: 'open_command_reviewer', arguments: {} });
+    assert.equal(emptyCmd.isError, undefined);
+    assert.equal((emptyCmd.structuredContent as { status: string }).status, 'empty');
   } finally {
     await pair.close();
   }
@@ -372,19 +356,17 @@ test('E2E CLI host with AGENT_UI_OVERLAY_SOCK: approves plan via single-terminal
   const pair = await connectTestPair({});
   try {
     const res = await pair.client.callTool({
-      name: 'open_aws_cli_reviewer',
+      name: 'open_command_reviewer',
       arguments: {
-        service: 'ec2',
-        operation: 'stop-instances',
-        resourceId: 'i-0overlay-ok',
-        region: 'ap-northeast-2',
+        command: 'kubectl rollout restart deployment/api -n production',
+        dryRun: true,
         sessionId: 'e2e-overlay-1',
       },
     });
-    assert.equal(receivedTitle, 'AWS CLI Reviewer');
+    assert.equal(receivedTitle, 'Command Reviewer');
     assert.equal((res.structuredContent as { executed: boolean }).executed, true);
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('[EXECUTED] AWS CLI Reviewer'));
+    assert.ok(text.includes('Command Reviewer'));
   } finally {
     if (prevSock === undefined) delete process.env.AGENT_UI_OVERLAY_SOCK;
     else process.env.AGENT_UI_OVERLAY_SOCK = prevSock;

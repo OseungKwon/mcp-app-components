@@ -56,19 +56,14 @@ By default, only the generic core tools (`render_ui`, `open_component_manager`, 
 | `render_ui` | Declarative | **Enabled** | Renders dashboards from 8 block types (`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`) |
 | `open_component_manager` | Manager | **Enabled** | Browses components, previews GUI/terminal output, toggles presets, requests edits, and deletes custom components |
 | `get_ui_session_state` | Utility | **Enabled** | Reads the latest masked UI session snapshot |
-| `open_aws_cli_reviewer` | Executor | Opt-in (`aws-cli-reviewer`) | Previews AWS mutations (diff, rollback command, cost estimate, provenance) before executing |
-| `open_curl_viewer` | Executor | Opt-in (`curl-viewer`) | Parses, inspects, and runs HTTP/cURL requests; gates mutating and private-network requests |
-| `open_pr_reviewer` | Presenter | Opt-in (`pr-reviewer`) | Interactive PR risk & per-file diff viewer that returns review decisions via `submit_ui_action` |
-| `open_sql_result_viewer` | Presenter | Opt-in (`sql-result-viewer`) | Displays SQL query results as a table and returns selected rows to the agent |
+| `open_command_reviewer` | Executor | Opt-in (`command-reviewer`) | Analyzes risk, side effects, diff, and rollback for any CLI/shell command (`git`, `kubectl`, `docker`, `terraform`, `aws`, `rm`, etc.) before 1-time approved execution |
 
 ### Example prompts
 
 | Prompt in your agent app | Tool triggered | What happens |
 |---|---|---|
-| *"Inspect and run `curl -X POST https://api.example.com/v1/orders ...`"* | `open_curl_viewer` | Parses headers/body, masks secrets, and opens an approval gate before sending |
-| *"Review this AWS security group update before applying"* | `open_aws_cli_reviewer` | Shows dry-run diff, rollback command, cost estimate, and provenance before 1-time execution |
-| *"Open PR #42 diff in the PR reviewer"* | `open_pr_reviewer` | Renders interactive file diffs and passes your review decision back via `submit_ui_action` |
-| *"Show the SQL query rows so I can pick records to update"* | `open_sql_result_viewer` | Renders a sortable table and returns selected rows to the agent for the next step |
+| *"Review `kubectl rollout restart deployment/api -n production` before running"* | `open_command_reviewer` | Analyzes risk level, masks secrets, infers rollback, shows diff, and gates 1-time execution |
+| *"Open component manager to preview and toggle presets"* | `open_component_manager` | Lists presets/custom components with GUI & terminal previews and inline enable/disable |
 | *"Show checkout-api APM latency and error rate for the last 1h"* | `render_ui` | Renders `chart` + `kv` + `table` + `code` blocks with no custom build (see [datadog-ui example skill](./examples/skills/datadog-ui/SKILL.md)) |
 
 ## Setup
@@ -89,14 +84,14 @@ Add the server to your MCP client config (Claude Desktop, Cursor, Antigravity, e
       "args": [
         "/path/to/mcp-app-components/packages/core-runtime/dist/index.js",
         "--with",
-        "curl-viewer,pr-reviewer"
+        "command-reviewer"
       ]
     }
   }
 }
 ```
 
-You can also toggle presets dynamically without editing `mcp.json` (`npm run add:component -- curl-viewer` updates `mcp-app-components.json` and hot-reloads the running server). To create custom components, see [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) or use the bundled [mcp-app-component skill](./skills/mcp-app-component/SKILL.md).
+You can also toggle presets dynamically without editing `mcp.json` (`npm run add:component -- command-reviewer` updates `mcp-app-components.json` and hot-reloads the running server). To create custom components, see [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) or use the bundled [mcp-app-component skill](./skills/mcp-app-component/SKILL.md).
 
 ## Repository layout
 

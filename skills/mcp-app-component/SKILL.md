@@ -19,7 +19,7 @@ description: "mcp-app-components에 새로운 커스텀 UI 컴포넌트를 추�
 cd /Users/oseungkwon/.gemini/antigravity/scratch/agent-ui-runtime
 npm run list:components
 ```
-- 기본 실행 시에는 범용 도구(`render_ui`, `open_component_manager`, `get_ui_session_state`)만 활성화되어 있으며, 내장 프리셋(`aws-cli-reviewer`, `curl-viewer`, `pr-reviewer`, `sql-result-viewer`)은 Opt-in으로 필요할 때 추가한다.
+- 기본 실행 시에는 범용 도구(`render_ui`, `open_component_manager`, `get_ui_session_state`)만 활성화되어 있으며, 내장 프리셋(`command-reviewer`)은 Opt-in으로 필요할 때 추가한다.
 - 원하는 기능이 내장 프리셋(`available`)에 이미 있으면 새로 만들지 말고 Component Manager에서 활성화하거나 아래 명령으로 즉시 활성화한다(`mcp-app-components.json` 갱신 + 핫 리로드):
 ```bash
 npm run add:component -- <preset-id>
