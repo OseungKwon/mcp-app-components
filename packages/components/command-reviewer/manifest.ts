@@ -177,10 +177,6 @@ const commandReviewerComponent: ComponentDefinition<
     'git, kubectl, docker, terraform, aws, rm 등 모든 셸/CLI 명령 실행 전 위험도·사이드이펙트·변경 diff·롤백 명령을 검토하고 사용자 명시적 승인을 거쳐 1회 실행합니다.',
   inputSchema: commandReviewerInputSchema,
   uiEntryPath: path.join(__dirname, '..', 'dist', 'index.html'),
-  entrypoints: [
-    { type: 'aux_pane', title: 'Command Review' },
-    { type: 'global', title: 'Command Review' },
-  ],
   emptyLaunchHint:
     'Command Reviewer가 열렸습니다. 검토할 CLI 명령어를 입력하거나 에이전트에게 위험한 명령 실행 전 검토를 요청하세요.',
   isEmptyInput: (input) => !input.command,

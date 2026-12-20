@@ -304,18 +304,16 @@ test('E2E GUI host with both UI and Elicitation: prioritizes MCP Apps UI over El
   }
 });
 
-test('E2E Antigravity entrypoints: empty {} launch returns default view without error', async () => {
+test('E2E standard MCP Apps metadata: tools use host-agnostic ui.resourceUri and handle empty {} launch safely', async () => {
   const pair = await connectTestPair({
     extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [RESOURCE_MIME_TYPE] } },
   });
   try {
     const toolsResp = await pair.client.listTools();
     const cmdTool = toolsResp.tools.find((t) => t.name === 'command_review');
-    const agyMeta = (cmdTool?._meta as Record<string, unknown> | undefined)?.[
-      'com.google.antigravity/ui'
-    ] as { entrypoints?: Array<{ type: string }> } | undefined;
-    assert.ok(agyMeta?.entrypoints?.some((e) => e.type === 'aux_pane'));
-    assert.ok(agyMeta?.entrypoints?.some((e) => e.type === 'global'));
+    const uiMeta = (cmdTool?._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)?.ui;
+    assert.equal(uiMeta?.resourceUri, 'ui://command-reviewer/view.html');
+    assert.deepEqual(uiMeta?.visibility, ['model', 'app']);
 
     const emptyCmd = await pair.client.callTool({ name: 'command_review', arguments: {} });
     assert.equal(emptyCmd.isError, undefined);
