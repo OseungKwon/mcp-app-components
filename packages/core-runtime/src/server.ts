@@ -86,12 +86,12 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
   );
   const server = new McpServer(
     {
-      name: 'agent-ui-runtime',
+      name: 'mcp-app-components',
       version: '0.1.0',
     },
     {
       instructions: [
-        'agent-ui-runtime MCP server provides interactive developer UI tools:',
+        'mcp-app-components MCP server provides interactive developer UI tools:',
         '- render_ui: Render declarative dashboards (chart, kv, table, code, diff, callout, actions, form blocks) in GUI or terminal TUI overlay.',
         ...componentInstructions,
         '- get_ui_session_state: Fetch the latest masked UI session snapshot.',
@@ -430,12 +430,13 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         : { payload: component.inputSchema.optional() };
 
     const toolMeta: Record<string, unknown> = {
+      ...(component.hostMeta ?? {}),
       ui: {
         resourceUri,
         visibility: ['model', 'app'],
       },
     };
-    if (component.entrypoints && component.entrypoints.length > 0) {
+    if (component.entrypoints && component.entrypoints.length > 0 && !('com.google.antigravity/ui' in toolMeta)) {
       toolMeta['com.google.antigravity/ui'] = {
         entrypoints: component.entrypoints,
       };

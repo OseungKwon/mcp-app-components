@@ -76,7 +76,9 @@ export interface ComponentDefinition<
     connectDomains?: string[];
     resourceDomains?: string[];
   };
-  /** Antigravity 등 지원 호스트의 사이드 패널(aux_pane) / 사이드바(global) 진입점 */
+  /** 호스트별 확장 메타데이터 (예: 특정 MCP 클라이언트의 패널/사이드바 설정) */
+  hostMeta?: Record<string, unknown>;
+  /** Antigravity 등 지원 호스트의 사이드 패널(aux_pane) / 사이드바(global) 진입점 (하위 호환) */
   entrypoints?: Array<{
     type: 'aux_pane' | 'global';
     title?: string;
