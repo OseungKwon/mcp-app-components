@@ -13,13 +13,14 @@ description: "mcp-app-components에 새로운 커스텀 UI 컴포넌트를 추�
 
 ### 1. 기존 목록 확인 및 프리셋 활성화 (재사용 우선)
 새 컴포넌트를 바로 만들기 전에 현재 활성화된 컴포넌트와 선택 가능한 내장 프리셋을 먼저 확인한다.
+- 사용자가 "어떤 컴포넌트가 있어?", "프리셋 프리뷰 보여줘", "컴포넌트 관리 열어줘"라고 물으면 먼저 `open_component_manager` 도구를 호출해 GUI/터미널에서 목록과 프리뷰를 직접 보고 활성/비활성·수정·삭제할 수 있게 한다.
+- CLI로 확인해야 할 때는 아래 명령을 실행한다:
 ```bash
 cd /Users/oseungkwon/.gemini/antigravity/scratch/agent-ui-runtime
 npm run list:components
 ```
-- 기본 실행 시에는 범용 도구(`render_ui`, `get_ui_session_state`)만 활성화되어 있으며, 내장 프리셋(`aws-cli-reviewer`, `curl-viewer`, `pr-reviewer`, `sql-result-viewer`)은 Opt-in으로 필요할 때 추가한다.
-- 사용자가 "어떤 컴포넌트가 있어?"라고 물으면 `enabled` / `available` 상태와 `render_ui` 블록 8종을 함께 안내한다.
-- 원하는 기능이 내장 프리셋(`available`)에 이미 있으면 새로 만들지 말고 아래 명령으로 즉시 활성화한다(`mcp-app-components.json` 갱신 + 핫 리로드):
+- 기본 실행 시에는 범용 도구(`render_ui`, `open_component_manager`, `get_ui_session_state`)만 활성화되어 있으며, 내장 프리셋(`aws-cli-reviewer`, `curl-viewer`, `pr-reviewer`, `sql-result-viewer`)은 Opt-in으로 필요할 때 추가한다.
+- 원하는 기능이 내장 프리셋(`available`)에 이미 있으면 새로 만들지 말고 Component Manager에서 활성화하거나 아래 명령으로 즉시 활성화한다(`mcp-app-components.json` 갱신 + 핫 리로드):
 ```bash
 npm run add:component -- <preset-id>
 # 비활성화: npm run remove:component -- <preset-id>

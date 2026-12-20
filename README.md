@@ -49,11 +49,12 @@ Every component implementing `toUiDocument` works across GUI and terminal hosts 
 
 ## Tools & optional presets
 
-By default, only the generic core tools (`render_ui`, `get_ui_session_state`) are exposed to keep tool schemas minimal. Domain components are **opt-in presets** you enable via `--with`, `--all`, or `npm run add:component`.
+By default, only the generic core tools (`render_ui`, `open_component_manager`, `get_ui_session_state`) are exposed to keep tool schemas minimal. Domain components are **opt-in presets** you enable from Component Manager, via `--with`/`--all`, or with `npm run add:component`.
 
 | Tool | Mode | Default | What it does |
 |---|---|---|---|
 | `render_ui` | Declarative | **Enabled** | Renders dashboards from 8 block types (`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`) |
+| `open_component_manager` | Manager | **Enabled** | Browses components, previews GUI/terminal output, toggles presets, requests edits, and deletes custom components |
 | `get_ui_session_state` | Utility | **Enabled** | Reads the latest masked UI session snapshot |
 | `open_aws_cli_reviewer` | Executor | Opt-in (`aws-cli-reviewer`) | Previews AWS mutations (diff, rollback command, cost estimate, provenance) before executing |
 | `open_curl_viewer` | Executor | Opt-in (`curl-viewer`) | Parses, inspects, and runs HTTP/cURL requests; gates mutating and private-network requests |

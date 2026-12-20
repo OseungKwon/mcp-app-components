@@ -49,11 +49,12 @@ React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바
 
 ## 기본 도구 & 선택 프리셋
 
-기본 실행 시에는 도구 스키마 부담을 줄이기 위해 범용 코어 도구(`render_ui`, `get_ui_session_state`)만 활성화됩니다. 도메인 컴포넌트는 `--with`, `--all` 플래그나 `npm run add:component`로 필요한 것만 선택 활성화(Opt-in)합니다.
+기본 실행 시에는 도구 스키마 부담을 줄이기 위해 범용 코어 도구(`render_ui`, `open_component_manager`, `get_ui_session_state`)만 활성화됩니다. 도메인 컴포넌트는 Component Manager UI나 `--with`/`--all` 플래그, `npm run add:component`로 필요한 것만 선택 활성화(Opt-in)합니다.
 
 | 도구 | 모드 | 기본 상태 | 역할 |
 |---|---|---|---|
 | `render_ui` | 선언형 | **기본 활성** | 8종 블록(`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`)으로 즉시 대시보드 렌더링 |
+| `open_component_manager` | 관리 UI | **기본 활성** | 컴포넌트 목록 탐색, GUI/터미널 프리뷰 확인, 프리셋 활성/비활성, 수정 요청, 커스텀 컴포넌트 삭제 |
 | `get_ui_session_state` | 유틸리티 | **기본 활성** | 최근 UI 세션의 마스킹된 상태 스냅샷 조회 |
 | `open_aws_cli_reviewer` | Executor | 선택 (`aws-cli-reviewer`) | AWS 리소스 변경 전 diff, 롤백 명령, 예상 비용, 출처(provenance)를 보여주고 승인 후 실행 |
 | `open_curl_viewer` | Executor | 선택 (`curl-viewer`) | HTTP/cURL 요청을 파싱·검사하고 실행 (상태 변경 및 사설망 요청은 승인 필요) |
