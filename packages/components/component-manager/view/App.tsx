@@ -1,6 +1,6 @@
 import type { UiBlock, UiDocument } from '@agent-ui/core-runtime/protocol';
 import { AlertBanner, DiffView, useAgentUiBridge } from '@agent-ui/ui-kit';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 interface CatalogItem {
   id: string;
@@ -28,18 +28,72 @@ interface ManagerPayload {
   notice?: string;
 }
 
+function ToggleSwitch({
+  checked,
+  disabled,
+  label,
+  onToggle,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      style={{
+        position: 'relative',
+        width: 32,
+        height: 18,
+        borderRadius: 9999,
+        border: '1px solid var(--border)',
+        background: checked ? 'var(--primary)' : 'var(--muted)',
+        padding: 0,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        opacity: disabled ? 0.55 : 1,
+        transition: 'background-color 140ms ease',
+        flexShrink: 0,
+      }}
+    >
+      <span
+        style={{
+          position: 'absolute',
+          top: 1,
+          left: checked ? 15 : 1,
+          width: 14,
+          height: 14,
+          borderRadius: 9999,
+          background: checked ? 'var(--primary-foreground)' : 'var(--foreground)',
+          transition: 'left 140ms ease',
+        }}
+      />
+    </button>
+  );
+}
+
 function renderPreviewBlock(block: UiBlock, index: number) {
   switch (block.type) {
     case 'kv':
       return (
-        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {block.title && <div className="ui-label">{block.title}</div>}
+        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {block.title && (
+            <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted-foreground)' }}>{block.title}</div>
+          )}
           <div className="ui-table-wrap">
             <table className="ui-table">
               <tbody>
                 {block.items.map((item, idx) => (
                   <tr key={idx}>
-                    <td style={{ width: '34%', color: 'var(--muted-foreground)', fontWeight: 500 }}>{item.key}</td>
+                    <td style={{ width: '32%', color: 'var(--muted-foreground)', fontWeight: 500 }}>{item.key}</td>
                     <td className="ui-mono" style={{ wordBreak: 'break-all' }}>
                       {item.value}
                     </td>
@@ -53,8 +107,10 @@ function renderPreviewBlock(block: UiBlock, index: number) {
 
     case 'table':
       return (
-        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {block.title && <div className="ui-label">{block.title}</div>}
+        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {block.title && (
+            <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted-foreground)' }}>{block.title}</div>
+          )}
           <div className="ui-table-wrap">
             <table className="ui-table">
               <thead>
@@ -82,16 +138,20 @@ function renderPreviewBlock(block: UiBlock, index: number) {
 
     case 'diff':
       return (
-        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {block.title && <div className="ui-label">{block.title}</div>}
+        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {block.title && (
+            <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted-foreground)' }}>{block.title}</div>
+          )}
           <DiffView diff={block.lines.join('\n')} />
         </div>
       );
 
     case 'code':
       return (
-        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {block.title && <div className="ui-label">{block.title}</div>}
+        <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {block.title && (
+            <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted-foreground)' }}>{block.title}</div>
+          )}
           <pre className="ui-code">{block.content}</pre>
         </div>
       );
@@ -117,17 +177,26 @@ export default function App() {
   const items = catalog?.items ?? [];
 
   const [filter, setFilter] = useState<'all' | 'enabled' | 'available'>('all');
-  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [previewTab, setPreviewTab] = useState<'gui' | 'terminal'>('gui');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const initializedRef = useRef(false);
 
+  // 최초 로드 시에만 서버의 기본 선택 ID를 반영하고, 이후 사용자 클릭 선택은 덮어쓰지 않음
   useEffect(() => {
-    if (payload?.selectedId) {
-      setSelectedId(payload.selectedId);
-    } else if (!selectedId && items.length > 0) {
-      setSelectedId(items[0]?.id);
+    if (!initializedRef.current && items.length > 0) {
+      initializedRef.current = true;
+      setSelectedId(payload?.selectedId ?? items[0]?.id ?? null);
     }
-  }, [payload?.selectedId, items, selectedId]);
+  }, [items.length, payload?.selectedId]);
+
+  // 삭제 등으로 현재 선택 항목이 목록에서 사라졌을 때만 보정
+  useEffect(() => {
+    if (selectedId && items.length > 0 && !items.some((item) => item.id === selectedId)) {
+      setSelectedId(items[0]?.id ?? null);
+    }
+  }, [items, selectedId]);
 
   const filteredItems = useMemo(() => {
     if (filter === 'enabled') return items.filter((item) => item.enabled);
@@ -142,55 +211,62 @@ export default function App() {
 
   const callManager = async (action: 'refresh' | 'enable' | 'disable' | 'delete', componentId?: string) => {
     setConfirmDeleteId(null);
-    await runAction(
-      () =>
-        client.executeTool('manage_component_catalog', {
-          action,
-          componentId,
-          sessionId: data?.sessionId,
-        }),
-      action === 'refresh'
-        ? undefined
-        : `[Component Manager] ${action} ${componentId ?? ''}`.trim(),
-    );
+    setPendingId(componentId ?? '__refresh__');
+    try {
+      await runAction(
+        () =>
+          client.executeTool('manage_component_catalog', {
+            action,
+            componentId,
+            sessionId: data?.sessionId,
+          }),
+        action === 'refresh' ? undefined : `[Component Manager] ${action} ${componentId ?? ''}`.trim(),
+      );
+    } finally {
+      setPendingId(null);
+    }
   };
 
   return (
     <div className="ui-shell">
-      <header className="ui-header">
+      <header className="ui-header" style={{ alignItems: 'center' }}>
         <div style={{ minWidth: 0 }}>
-          <h1 className="ui-title">Component Manager</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <h1 className="ui-title">Components</h1>
+            {catalog && (
+              <span className="ui-badge ui-badge-outline ui-mono">
+                {catalog.enabledCount}/{catalog.totalCount} active
+              </span>
+            )}
+          </div>
           <p className="ui-subtitle">
-            {catalog
-              ? `${catalog.enabledCount} / ${catalog.totalCount} enabled · render_ui (${catalog.declarativeBlocks.length} blocks) always on`
-              : 'MCP App 컴포넌트 및 프리셋 관리'}
+            {payload?.notice ?? 'render_ui is always active · toggle presets or inspect previews'}
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {syncedMessage && <span className="ui-badge ui-badge-info">{syncedMessage}</span>}
           <button
             type="button"
-            className="ui-btn ui-btn-sm"
+            className="ui-btn ui-btn-ghost ui-btn-sm"
             disabled={busy}
             onClick={() => void callManager('refresh', selected?.id)}
           >
-            새로고침
+            {pendingId === '__refresh__' ? '갱신 중...' : '새로고침'}
           </button>
         </div>
       </header>
 
       {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
-      {payload?.notice && !error && <AlertBanner tone="info" title="상태" items={[payload.notice]} />}
 
       {!catalog ? (
         <div className="ui-empty">
-          에이전트에서 Component Manager(`open_component_manager`)를 호출하면 프리셋 목록과 프리뷰가 표시됩니다.
+          Component Manager 데이터를 불러오는 중이거나 아직 열리지 않았습니다.
         </div>
       ) : (
         <>
-          <section className="ui-card">
-            <div className="ui-card-header" style={{ flexWrap: 'wrap' }}>
-              <h2 className="ui-card-title">컴포넌트 목록 ({filteredItems.length})</h2>
+          {/* Compact component list */}
+          <section className="ui-card" style={{ overflow: 'hidden' }}>
+            <div className="ui-card-header" style={{ padding: '8px 12px' }}>
               <div className="ui-tabs">
                 <button
                   type="button"
@@ -198,7 +274,7 @@ export default function App() {
                   data-active={filter === 'all'}
                   onClick={() => setFilter('all')}
                 >
-                  전체 {items.length}
+                  전체 ({items.length})
                 </button>
                 <button
                   type="button"
@@ -206,7 +282,7 @@ export default function App() {
                   data-active={filter === 'enabled'}
                   onClick={() => setFilter('enabled')}
                 >
-                  활성 {catalog.enabledCount}
+                  활성 ({catalog.enabledCount})
                 </button>
                 <button
                   type="button"
@@ -214,71 +290,99 @@ export default function App() {
                   data-active={filter === 'available'}
                   onClick={() => setFilter('available')}
                 >
-                  선택 가능 {items.length - catalog.enabledCount}
+                  비활성 ({items.length - catalog.enabledCount})
                 </button>
               </div>
             </div>
 
-            <div className="ui-card-content" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {filteredItems.length === 0 ? (
-                <div className="ui-empty">해당 조건의 컴포넌트가 없습니다.</div>
-              ) : (
-                filteredItems.map((item) => {
+            {filteredItems.length === 0 ? (
+              <div className="ui-card-content">
+                <div className="ui-empty">해당 상태의 컴포넌트가 없습니다.</div>
+              </div>
+            ) : (
+              <div>
+                {filteredItems.map((item, idx) => {
                   const isSelected = selected?.id === item.id;
+                  const isItemBusy = busy && pendingId === item.id;
                   return (
-                    <button
+                    <div
                       key={item.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
                         setSelectedId(item.id);
                         setConfirmDeleteId(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedId(item.id);
+                          setConfirmDeleteId(null);
+                        }
                       }}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: 8,
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-sm)',
-                        border: isSelected ? '1px solid var(--foreground)' : '1px solid var(--border)',
-                        background: isSelected ? 'var(--muted)' : 'var(--background)',
-                        color: 'var(--foreground)',
+                        gap: 12,
+                        padding: '10px 12px',
+                        borderTop: idx === 0 ? 'none' : '1px solid var(--border)',
+                        borderLeft: isSelected ? '2px solid var(--foreground)' : '2px solid transparent',
+                        background: isSelected ? 'var(--muted)' : 'transparent',
                         cursor: 'pointer',
                       }}
                     >
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>{item.title}</div>
-                        <div className="ui-mono" style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 13, fontWeight: 600 }}>{item.title}</span>
+                          <span className="ui-badge ui-badge-outline" style={{ fontSize: 10 }}>
+                            {item.mode}
+                          </span>
+                        </div>
+                        <div
+                          className="ui-mono"
+                          style={{
+                            fontSize: 11,
+                            color: 'var(--muted-foreground)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
                           {item.toolName}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', flexShrink: 0 }}>
-                        <span className="ui-badge ui-badge-outline">{item.mode}</span>
-                        {item.builtin && <span className="ui-badge ui-badge-outline">preset</span>}
-                        <span className={item.enabled ? 'ui-badge ui-badge-success' : 'ui-badge'}>
-                          {item.enabled ? 'enabled' : 'available'}
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        <span
+                          style={{
+                            fontSize: 11,
+                            color: item.enabled ? 'var(--success)' : 'var(--muted-foreground)',
+                            fontWeight: 500,
+                          }}
+                        >
+                          {isItemBusy ? '...' : item.enabled ? 'On' : 'Off'}
                         </span>
+                        <ToggleSwitch
+                          checked={item.enabled}
+                          disabled={busy}
+                          label={`${item.title} ${item.enabled ? '비활성화' : '활성화'}`}
+                          onToggle={() => void callManager(item.enabled ? 'disable' : 'enable', item.id)}
+                        />
                       </div>
-                    </button>
+                    </div>
                   );
-                })
-              )}
-            </div>
+                })}
+              </div>
+            )}
           </section>
 
+          {/* Preview & Actions */}
           {selected && (
             <section className="ui-card">
-              <div className="ui-card-header" style={{ flexWrap: 'wrap' }}>
+              <div className="ui-card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <h2 className="ui-card-title">{selected.title}</h2>
-                    <span className={selected.enabled ? 'ui-badge ui-badge-success' : 'ui-badge'}>
-                      {selected.enabled ? 'enabled' : 'available'}
-                    </span>
-                    <span className="ui-badge ui-badge-outline">{selected.mode}</span>
-                  </div>
+                  <h2 className="ui-card-title">{selected.title}</h2>
                   <p className="ui-card-description">{selected.description || selected.toolName}</p>
                 </div>
                 <div className="ui-tabs">
@@ -296,40 +400,29 @@ export default function App() {
                     data-active={previewTab === 'terminal'}
                     onClick={() => setPreviewTab('terminal')}
                   >
-                    Terminal Card
+                    Terminal
                   </button>
                 </div>
               </div>
 
               <div className="ui-card-content" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {previewTab === 'gui' ? (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10,
-                      padding: 10,
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--border)',
-                      background: 'var(--background)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>{selected.previewDocument.title}</div>
-                        {selected.previewDocument.subtitle && (
-                          <div className="ui-mono" style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
-                            {selected.previewDocument.subtitle}
-                          </div>
-                        )}
-                      </div>
-                      {selected.previewDocument.tags && (
-                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          {selected.previewDocument.tags.map((tag, idx) => (
-                            <span key={idx} className="ui-badge ui-badge-outline">
-                              {tag.label}
-                            </span>
-                          ))}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'baseline',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        paddingBottom: 6,
+                        borderBottom: '1px solid var(--border)',
+                      }}
+                    >
+                      <div style={{ fontSize: 12, fontWeight: 600 }}>{selected.previewDocument.title}</div>
+                      {selected.previewDocument.subtitle && (
+                        <div className="ui-mono" style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
+                          {selected.previewDocument.subtitle}
                         </div>
                       )}
                     </div>
@@ -339,52 +432,20 @@ export default function App() {
                   <pre className="ui-code">{selected.previewTerminalCard}</pre>
                 )}
 
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--muted)',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: '1 1 200px' }}>
-                    <div className="ui-label">샘플 프롬프트</div>
-                    <div style={{ fontSize: 12, color: 'var(--foreground)' }}>{selected.samplePrompt}</div>
-                  </div>
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-sm"
-                    disabled={busy || !selected.enabled}
-                    onClick={() =>
-                      void submitAction(
-                        'run_sample_prompt',
-                        { componentId: selected.id, toolName: selected.toolName, prompt: selected.samplePrompt },
-                        `[${selected.title}] 샘플 프롬프트 실행 요청: ${selected.samplePrompt}`,
-                      )
-                    }
-                  >
-                    테스트 요청
-                  </button>
-                </div>
-
                 {confirmDeleteId === selected.id && (
                   <AlertBanner
                     tone="danger"
                     title="커스텀 컴포넌트 삭제 확인"
-                    items={[`${selected.id} 폴더와 빌드 산출물이 영구 삭제됩니다. 아래 '삭제 확정'을 누르면 즉시 삭제됩니다.`]}
+                    items={[`${selected.id} 폴더가 영구 삭제됩니다. '삭제 확정'을 누르면 즉시 제거됩니다.`]}
                   />
                 )}
               </div>
 
-              <div className="ui-card-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <div className="ui-card-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className="ui-btn ui-btn-secondary ui-btn-sm"
+                    className="ui-btn ui-btn-sm"
                     disabled={busy}
                     onClick={() =>
                       void submitAction(
@@ -431,11 +492,18 @@ export default function App() {
 
                 <button
                   type="button"
-                  className={selected.enabled ? 'ui-btn ui-btn-sm' : 'ui-btn ui-btn-primary ui-btn-sm'}
-                  disabled={busy}
-                  onClick={() => void callManager(selected.enabled ? 'disable' : 'enable', selected.id)}
+                  className="ui-btn ui-btn-primary ui-btn-sm"
+                  disabled={busy || !selected.enabled}
+                  title={selected.enabled ? selected.samplePrompt : '먼저 위 스위치로 활성화하세요'}
+                  onClick={() =>
+                    void submitAction(
+                      'run_sample_prompt',
+                      { componentId: selected.id, toolName: selected.toolName, prompt: selected.samplePrompt },
+                      `[${selected.title}] 샘플 실행 요청: ${selected.samplePrompt}`,
+                    )
+                  }
                 >
-                  {selected.enabled ? '비활성화' : '활성화'}
+                  샘플 실행
                 </button>
               </div>
             </section>

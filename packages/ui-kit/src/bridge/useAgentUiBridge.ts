@@ -123,6 +123,9 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
           sessionId: obj.structuredContent.sessionId ?? data?.sessionId ?? '',
           status: obj.structuredContent.status,
           summary: obj.structuredContent.summary,
+          uiPayload: obj.structuredContent.uiPayload,
+          pendingPlan: obj.structuredContent.pendingPlan,
+          lastAction: obj.structuredContent.lastAction,
         };
       }
       if (obj.componentId) return obj as AgentUiEnvelope<TSummary, TUiPayload>;

@@ -859,6 +859,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         sessionId,
         status: 'completed',
         summary,
+        uiPayload,
       },
       _meta: {
         ui: { resourceUri: managerResourceUri },
