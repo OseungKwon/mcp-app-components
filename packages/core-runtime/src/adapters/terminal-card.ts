@@ -1,4 +1,4 @@
-import type { ApprovalReviewCard, Provenance, RiskSummary, UiDocument } from '../protocol.js';
+import type { ApprovalReviewCard, Provenance, RiskSummary, UiBlock, UiDocument } from '../protocol.js';
 
 const RULE_WIDTH = 66;
 
@@ -164,6 +164,10 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
     });
   }
 
+  if (reviewCard.details && reviewCard.details.length > 0) {
+    sections.push(...uiBlocksToSections(reviewCard.details));
+  }
+
   return renderTerminalCard({
     header: `${formatRiskBadge(reviewCard.risk.level)} ${title} · 사용자 승인 대기`,
     meta: [
@@ -212,22 +216,10 @@ function formatStatusTag(status?: UiDocument['status']): string {
   }
 }
 
-export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): string {
-  const meta: Array<{ label: string; value: string }> = [];
-  if (doc.subtitle) meta.push({ label: '범위', value: doc.subtitle });
-  if (doc.tags && doc.tags.length > 0) {
-    meta.push({ label: '태그', value: doc.tags.map((t) => `#${t.label}`).join('  ') });
-  }
-  if (doc.meta) {
-    for (const m of doc.meta) {
-      meta.push({ label: m.key, value: m.value });
-    }
-  }
-  if (sessionId) meta.push({ label: '세션 ID', value: sessionId });
-
+function uiBlocksToSections(blocks: UiBlock[]): TerminalCardSection[] {
   const sections: TerminalCardSection[] = [];
 
-  for (const block of doc.blocks) {
+  for (const block of blocks) {
     switch (block.type) {
       case 'chart': {
         const unit = block.unit ? ` ${block.unit}` : '';
@@ -336,6 +328,24 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
       }
     }
   }
+
+  return sections;
+}
+
+export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): string {
+  const meta: Array<{ label: string; value: string }> = [];
+  if (doc.subtitle) meta.push({ label: '범위', value: doc.subtitle });
+  if (doc.tags && doc.tags.length > 0) {
+    meta.push({ label: '태그', value: doc.tags.map((t) => `#${t.label}`).join('  ') });
+  }
+  if (doc.meta) {
+    for (const m of doc.meta) {
+      meta.push({ label: m.key, value: m.value });
+    }
+  }
+  if (sessionId) meta.push({ label: '세션 ID', value: sessionId });
+
+  const sections = uiBlocksToSections(doc.blocks);
 
   return renderTerminalCard({
     header: `${formatStatusTag(doc.status)} ${doc.title}`,

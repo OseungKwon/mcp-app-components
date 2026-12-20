@@ -165,24 +165,26 @@ function renderUniversalDocumentLines(
   centerTab: 1 | 2 | 3,
   innerW: number,
   height: number,
+  options: { header?: boolean } = {},
 ): string[] {
   const lines: string[] = [];
-
-  lines.push(
-    `${docStatusPill(doc.status)}  ${THEME.text}${ANSI.bold}${doc.title}${ANSI.reset}${
-      doc.subtitle ? `  ${THEME.muted}${doc.subtitle}${ANSI.reset}` : ''
-    }`,
-  );
-  lines.push(
-    `${THEME.muted}View:${ANSI.reset} ${
-      centerTab === 1 ? pill('1:All', THEME.pillBlue) : `${THEME.dimText}[1:All]${ANSI.reset}`
-    } ${
-      centerTab === 2 ? pill('2:Charts & KV', THEME.pillBlue) : `${THEME.dimText}[2:Charts & KV]${ANSI.reset}`
-    } ${
-      centerTab === 3 ? pill('3:Tables & Logs', THEME.pillBlue) : `${THEME.dimText}[3:Tables & Logs]${ANSI.reset}`
-    }`,
-  );
-  lines.push(`${THEME.border}${'─'.repeat(innerW)}${ANSI.reset}`);
+  if (options.header !== false) {
+    lines.push(
+      `${docStatusPill(doc.status)}  ${THEME.text}${ANSI.bold}${doc.title}${ANSI.reset}${
+        doc.subtitle ? `  ${THEME.muted}${doc.subtitle}${ANSI.reset}` : ''
+      }`,
+    );
+    lines.push(
+      `${THEME.muted}View:${ANSI.reset} ${
+        centerTab === 1 ? pill('1:All', THEME.pillBlue) : `${THEME.dimText}[1:All]${ANSI.reset}`
+      } ${
+        centerTab === 2 ? pill('2:Charts & KV', THEME.pillBlue) : `${THEME.dimText}[2:Charts & KV]${ANSI.reset}`
+      } ${
+        centerTab === 3 ? pill('3:Tables & Logs', THEME.pillBlue) : `${THEME.dimText}[3:Tables & Logs]${ANSI.reset}`
+      }`,
+    );
+    lines.push(`${THEME.border}${'─'.repeat(innerW)}${ANSI.reset}`);
+  }
 
   const visibleBlocks = doc.blocks.filter((b) => {
     if (centerTab === 1) return true;
@@ -444,6 +446,15 @@ function buildCenterPane(state: OverlayViewState, width: number, height: number)
       lines.push('');
       lines.push(`${THEME.blue}${ANSI.bold}예상 비용${ANSI.reset} ${provenancePill(reviewCard.costEstimate.provenance)}`);
       lines.push(`  ${THEME.muted}${reviewCard.costEstimate.value ?? '산출 불가'}${ANSI.reset}`);
+    }
+
+    if (reviewCard.details && reviewCard.details.length > 0) {
+      lines.push('');
+      lines.push(
+        ...renderUniversalDocumentLines({ title: '추가 정보', blocks: reviewCard.details }, 1, innerW, height, {
+          header: false,
+        }),
+      );
     }
 
     lines.push('');

@@ -128,3 +128,38 @@ test('normalizeOverlayKey handles raw ANSI, Kitty CSI u, and xterm modifyOtherKe
   assert.equal(normalizeOverlayKey('\x1b[A'), 'up');
   assert.equal(normalizeOverlayKey('\x1b[B'), 'down');
 });
+
+test('renderOverlayFrame shows custom reviewCard.details in the approval view', () => {
+  const frame = renderOverlayFrame(
+    {
+      sessions: [
+        {
+          componentId: 'sg-approval',
+          title: 'SG Approval',
+          sessionId: 's1',
+          status: 'pending_approval',
+          pendingPlan: {
+            planId: 'plan_1',
+            planHash: 'hmac-sha256:abcdef0123456789abcdef',
+            expiresAt: '2026-12-21T10:00:00.000Z',
+            reviewCard: {
+              commandPreview: 'aws ec2 authorize-security-group-ingress --group-id sg-1',
+              sideEffects: { value: ['인바운드 허용'], provenance: 'derived' },
+              risk: { level: 'high', reasons: ['보안그룹 변경'] },
+              details: [{ type: 'kv', title: '대상', items: [{ key: '계정', value: 'prod-123' }] }],
+            },
+          },
+        },
+      ],
+      selectedSessionIndex: 0,
+      activePane: 'center',
+      centerTab: 1,
+      scrollOffset: 0,
+    },
+    140,
+    40,
+  );
+  const plain = stripAnsi(frame);
+  assert.ok(plain.includes('prod-123'), plain);
+  assert.ok(plain.includes('Enter: 승인 및 1회 실행'));
+});

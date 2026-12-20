@@ -22,6 +22,11 @@ export interface ApprovalReviewCard {
   costEstimate?: ProvenancedValue<string | null>;
   diff?: ProvenancedValue<string | null>;
   risk: RiskSummary;
+  /**
+   * 커스텀 승인 카드가 추가로 보여 줄 정보(대상 계정 · 리전 · 리소스 목록 등).
+   * GUI뿐 아니라 터미널 카드 · Elicitation 프롬프트 · TUI 오버레이에도 같은 블록이 렌더링된다.
+   */
+  details?: UiBlock[];
 }
 
 export type UiTone = 'ok' | 'warn' | 'error' | 'info';

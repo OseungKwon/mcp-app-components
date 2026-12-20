@@ -673,6 +673,7 @@ test('E2E custom executor: core never masks secret values that contain command s
         commandPreview: preview,
         sideEffects: { value: ['배포'], provenance: 'estimated' },
         risk: { level: 'medium', reasons: ['배포 명령'] },
+        details: [{ type: 'kv', title: '환경 변수', items: [{ key: 'API_KEY', value: 'supersecret123' }] }],
       },
     }),
     execute: async () => ({ summary: { ok: true }, uiPayload: {} }),
@@ -695,6 +696,11 @@ test('E2E custom executor: core never masks secret values that contain command s
     assert.ok(card.commandPreview.includes('DEPLOY_TOKEN=$(id)'), card.commandPreview);
     assert.ok(!card.commandPreview.includes('supersecret123'), card.commandPreview);
     assert.equal(card.risk.level, 'critical');
+    // details 블록 안의 시크릿도 vault 기준으로 마스킹
+    const details = (res._meta as {
+      agentUiPayload: { pendingPlan: { reviewCard: { details: unknown[] } } };
+    }).agentUiPayload.pendingPlan.reviewCard.details;
+    assert.ok(!JSON.stringify(details).includes('supersecret123'), JSON.stringify(details));
   } finally {
     await client.close();
     await runtime.server.close();

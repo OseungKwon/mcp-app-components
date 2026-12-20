@@ -61,6 +61,18 @@ function containsCommandSubstitution(value: string): boolean {
   return /\$\(|`/.test(value);
 }
 
+/** 중첩 객체 · 배열 안의 모든 문자열에 fn을 적용한 사본을 만든다 (승인 카드 details 마스킹용). */
+function mapStringsDeep<T>(value: T, fn: (text: string) => string): T {
+  if (typeof value === 'string') return fn(value) as T;
+  if (Array.isArray(value)) return value.map((v) => mapStringsDeep(v, fn)) as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, mapStringsDeep(v, fn)]),
+    ) as T;
+  }
+  return value;
+}
+
 export function detectHostCapabilities(server: McpServer): HostCapabilities {
   const clientCaps = server.server.getClientCapabilities() as
     | {
@@ -200,6 +212,9 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       const maskedCard = {
         ...prepared.reviewCard,
         commandPreview: vaultHandle.maskText(prepared.reviewCard.commandPreview),
+        ...(prepared.reviewCard.details
+          ? { details: mapStringsDeep(prepared.reviewCard.details, (t) => vaultHandle.maskText(t)) }
+          : {}),
         ...(skippedExecutableSecrets > 0
           ? {
               risk: {
