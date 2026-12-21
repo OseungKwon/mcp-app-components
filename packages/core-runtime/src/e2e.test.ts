@@ -468,7 +468,7 @@ test('E2E render_ui: works across GUI host, CLI Unicode card fallback, and CLI T
   try {
     const res = await cliPair.client.callTool({ name: 'view', arguments: sampleDoc });
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('╭─ [WARN] Datadog · checkout-api APM'));
+    assert.ok(text.includes('### [WARN] ▲ Datadog · checkout-api APM'));
     assert.ok(text.includes('apm/latency_ms [ms]'));
     assert.ok(text.includes('POST /v1/checkout/confirm'));
   } finally {
@@ -568,7 +568,7 @@ test('E2E custom Presenter component: Data-In, toUiDocument fallback, and submit
       },
     });
     const text = (openRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('╭─ [INFO] Sprint Backlog'));
+    assert.ok(text.includes('### [INFO] ○ Sprint Backlog'));
     assert.ok(text.includes('JIRA-101'));
 
     // 2) Action-Out: UI에서 submit_ui_action 호출 → lastAction이 응답 및 세션에 기록
@@ -750,7 +750,7 @@ test('terminal hosts get the drawn card in structuredContent.terminalCard too; G
         structuredContent?: { terminalCard?: string };
       };
       if (expectCard) {
-        assert.ok(out.structuredContent?.terminalCard?.includes('╭─ [INFO] 표'), `${label}: ${JSON.stringify(out.structuredContent)}`);
+        assert.ok(out.structuredContent?.terminalCard?.includes('### [INFO] ○ 표'), `${label}: ${JSON.stringify(out.structuredContent)}`);
       } else {
         assert.equal(out.structuredContent?.terminalCard, undefined, label);
       }

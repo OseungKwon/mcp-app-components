@@ -135,16 +135,18 @@ test('renderUiDocumentCard formats chart sparklines, kv masking, table, code, di
     'sess_dd_01',
   );
 
-  assert.ok(card.includes('╭─ [WARN] Datadog · checkout-api APM'));
+  assert.ok(card.includes('### [WARN] ▲ Datadog · checkout-api APM'));
   assert.ok(card.includes('apm/latency_ms [ms]'));
   assert.ok(card.includes('last=340 ms'));
-  assert.ok(card.includes('API Key: ••••••••'));
+  assert.ok(/[\u2800-\u28ff]/.test(card), 'chart should render Braille characters');
+  assert.ok(card.includes('| API Key | •••••••• |'));
   assert.equal(card.includes('secret-val'), false);
   assert.ok(card.includes('Endpoints [1 rows]'));
   assert.ok(card.includes('/checkout'));
   assert.ok(card.includes('ERROR pool exhausted'));
   assert.ok(card.includes('+ max_pool: 50'));
   assert.ok(card.includes('권장 조치 [WARN]'));
+  assert.equal(/[🟢🔴🟡]/.test(card), false, 'must not include color emojis');
 });
 
 test('parseUiDocument infers block types automatically when type is omitted', () => {

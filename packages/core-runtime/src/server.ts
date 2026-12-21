@@ -131,7 +131,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         '- change_component: Enable, disable, or delete a component when the user asks in the conversation (the user approves; deletes are backed up).',
         ...componentInstructions,
         '- ui_state: Fetch the latest masked UI session snapshot.',
-        'In terminal hosts a result may carry `terminalCard`: the card drawn as text. The user cannot see tool results, so show it in your reply inside a code block, unchanged.',
+        'In terminal hosts a result may carry `terminalCard`: the card formatted as Markdown. The user cannot see tool results, so show it in your reply verbatim as Markdown (do not wrap the whole card in a single code block).',
       ].join('\n'),
     },
   );
