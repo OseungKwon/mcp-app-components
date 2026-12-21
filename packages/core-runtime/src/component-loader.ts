@@ -8,7 +8,8 @@ import type { AnyComponentDefinition } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_COMPONENTS_DIR = path.resolve(__dirname, '..', '..', 'components');
-export const DEFAULT_CONFIG_PATH = path.resolve(__dirname, '..', '..', '..', 'mcp-app-components.json');
+/** 예전 위치(서버 코드 폴더 안)의 설정 파일. 처음 한 번 사용자 폴더로 옮긴다. */
+export const LEGACY_CONFIG_PATH = path.resolve(__dirname, '..', '..', '..', 'mcp-app-components.json');
 export const DEFAULT_USER_HOME = path.join(os.homedir(), '.mcp-app-components');
 
 /**
@@ -30,6 +31,46 @@ function expandHome(p: string): string {
   return p === '~' || p.startsWith(`~${path.sep}`) || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p;
 }
 
+/** 사용자 데이터 폴더 (MCP_APP_COMPONENTS_HOME, 기본 ~/.mcp-app-components) */
+export function resolveUserHome(env: NodeJS.ProcessEnv = process.env): string {
+  return path.resolve(expandHome(env.MCP_APP_COMPONENTS_HOME?.trim() || DEFAULT_USER_HOME));
+}
+
+/**
+ * 켜 둔 컴포넌트 목록을 저장하는 설정 파일.
+ * 서버 코드를 지우거나 업데이트해도 남도록 사용자 폴더에 둔다 (MCP_APP_COMPONENTS_CONFIG로 바꿀 수 있음).
+ */
+export function resolveConfigPath(env: NodeJS.ProcessEnv = process.env): string {
+  const custom = env.MCP_APP_COMPONENTS_CONFIG?.trim();
+  return custom ? path.resolve(expandHome(custom)) : path.join(resolveUserHome(env), 'config.json');
+}
+
+/**
+ * 서버 시작 시 사용자 폴더를 준비한다.
+ * - components 폴더를 미리 만들어, 대화 중 처음 만든 컴포넌트도 재시작 없이 감시되게 한다.
+ * - 설정 파일이 아직 없고 예전 위치에 있으면 복사해 온다 (켜 둔 목록이 사라지지 않게).
+ */
+export async function prepareUserHome(
+  env: NodeJS.ProcessEnv = process.env,
+  legacyConfigPath: string = LEGACY_CONFIG_PATH,
+): Promise<{ migratedFrom?: string }> {
+  await fsp.mkdir(path.join(resolveUserHome(env), 'components'), { recursive: true });
+  if (env.MCP_APP_COMPONENTS_CONFIG?.trim()) return {};
+  const configPath = resolveConfigPath(env);
+  try {
+    await fsp.access(configPath);
+    return {};
+  } catch {
+    // 아직 없음
+  }
+  try {
+    await fsp.copyFile(legacyConfigPath, configPath, fs.constants.COPYFILE_EXCL);
+    return { migratedFrom: legacyConfigPath };
+  } catch {
+    return {};
+  }
+}
+
 /**
  * 컴포넌트를 찾을 폴더를 우선순위 순서로 돌려준다. 같은 id가 여러 곳에 있으면 앞쪽이 이긴다.
  * 1) MCP_APP_COMPONENTS_PATH (path.delimiter로 여러 개) → 2) 사용자 폴더 → 3) 내장 폴더
@@ -47,7 +88,7 @@ export function resolveComponentDirs(env: NodeJS.ProcessEnv = process.env): Comp
   for (const entry of (env.MCP_APP_COMPONENTS_PATH ?? '').split(path.delimiter)) {
     if (entry.trim()) add(entry.trim(), 'path');
   }
-  add(path.join(expandHome(env.MCP_APP_COMPONENTS_HOME?.trim() || DEFAULT_USER_HOME), 'components'), 'user');
+  add(path.join(resolveUserHome(env), 'components'), 'user');
   add(DEFAULT_COMPONENTS_DIR, 'builtin');
   return dirs;
 }
@@ -71,7 +112,7 @@ function parseIdList(raw: string): EnabledComponentSelection {
 
 /**
  * 실행 인자(--all / --with)나 환경 변수(MCP_APP_COMPONENTS)가 활성 목록을 고정하고 있는지 판별한다.
- * 고정돼 있으면 mcp-app-components.json을 바꿔도 resolveEnabledComponents가 무시하므로
+ * 고정돼 있으면 설정 파일을 바꿔도 resolveEnabledComponents가 무시하므로
  * Settings UI의 켜기/끄기가 핫 리로드 때 되돌아간다.
  */
 export function detectEnabledOverride(
@@ -89,7 +130,7 @@ export function detectEnabledOverride(
 
 /**
  * 활성화할 컴포넌트 목록을 결정한다 (Opt-in 기본값: []).
- * 우선순위: CLI(--all / --with) → 환경변수(MCP_APP_COMPONENTS) → mcp-app-components.json → []
+ * 우선순위: CLI(--all / --with) → 환경변수(MCP_APP_COMPONENTS) → 설정 파일(~/.mcp-app-components/config.json) → []
  */
 export async function resolveEnabledComponents(options?: {
   argv?: string[];
@@ -98,7 +139,7 @@ export async function resolveEnabledComponents(options?: {
 }): Promise<EnabledComponentSelection> {
   const argv = options?.argv ?? process.argv.slice(2);
   const env = options?.env ?? process.env;
-  const configPath = options?.configPath ?? env.MCP_APP_COMPONENTS_CONFIG ?? DEFAULT_CONFIG_PATH;
+  const configPath = options?.configPath ?? resolveConfigPath(env);
 
   if (argv.includes('--all')) {
     return 'all';
@@ -340,7 +381,7 @@ export async function loadComponentsFromDisk(options?: {
 }
 
 /**
- * 컴포넌트를 찾는 모든 위치와 mcp-app-components.json 설정 파일 변경을 감시한다.
+ * 컴포넌트를 찾는 모든 위치와 설정 파일 변경을 감시한다.
  */
 export function watchComponentsDirectory(
   onChange: () => void,
@@ -351,7 +392,7 @@ export function watchComponentsDirectory(
   },
 ): () => void {
   const dirs = options?.componentsDir ? [options.componentsDir] : resolveComponentDirs().map((d) => d.dir);
-  const configPath = options?.configPath ?? process.env.MCP_APP_COMPONENTS_CONFIG ?? DEFAULT_CONFIG_PATH;
+  const configPath = options?.configPath ?? resolveConfigPath();
   const configDir = path.dirname(configPath);
   const configName = path.basename(configPath);
   const debounceMs = options?.debounceMs ?? 400;
@@ -369,7 +410,7 @@ export function watchComponentsDirectory(
   };
 
   for (const dir of dirs) {
-    // 아직 없는 위치(예: 사용자 폴더를 처음 만들기 전)는 감시하지 않는다. 처음 만든 뒤에는 서버를 다시 시작해야 한다.
+    // 아직 없는 위치는 감시하지 않는다. 사용자 폴더는 prepareUserHome이 시작 시 만들어 두므로 항상 감시된다.
     try {
       const watcher = fs.watch(dir, { recursive: true }, (_eventType, filename) => {
         if (!filename) {

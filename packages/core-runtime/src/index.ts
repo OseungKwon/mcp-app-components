@@ -1,6 +1,7 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   loadComponentsFromDisk,
+  prepareUserHome,
   resolveEnabledComponents,
   watchComponentsDirectory,
 } from './component-loader.js';
@@ -22,6 +23,16 @@ export * from './security/network-guard.js';
 export * from './server.js';
 
 async function main() {
+  try {
+    const { migratedFrom } = await prepareUserHome();
+    if (migratedFrom) {
+      process.stderr.write(`[mcp-app-components] 설정 파일을 사용자 폴더로 옮겼습니다 (원본: ${migratedFrom})\n`);
+    }
+  } catch (err) {
+    process.stderr.write(
+      `[mcp-app-components] 사용자 폴더를 준비하지 못했습니다: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
+  }
   const enabledIds = await resolveEnabledComponents();
   const initialComponents = await loadComponentsFromDisk({ enabledIds });
   const { server, syncComponents } = createAgentUiRuntimeServer(initialComponents);

@@ -8,7 +8,14 @@ import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { inspectComponentCatalog, mutateComponentCatalog } from './component-catalog.js';
-import { DEFAULT_COMPONENTS_DIR, loadComponentsFromDisk, resolveComponentDirs } from './component-loader.js';
+import {
+  DEFAULT_COMPONENTS_DIR,
+  loadComponentsFromDisk,
+  prepareUserHome,
+  resolveComponentDirs,
+  resolveConfigPath,
+  resolveEnabledComponents,
+} from './component-loader.js';
 import { createAgentUiRuntimeServer } from './server.js';
 import type { AnyComponentDefinition } from './types.js';
 
@@ -302,6 +309,31 @@ test('unchanged external manifests are reused instead of re-imported (no memory 
       assert.notEqual(third, first);
       assert.equal(third?.title, 'Hello Card v2');
     });
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('enabled list lives in the user home and is migrated once from the legacy repo-root file', async () => {
+  const t = makeTempLayout();
+  const legacy = path.join(t.root, 'legacy', 'mcp-app-components.json');
+  fs.mkdirSync(path.dirname(legacy), { recursive: true });
+  fs.writeFileSync(legacy, JSON.stringify({ enabled: ['command-reviewer'] }));
+  try {
+    const env = { MCP_APP_COMPONENTS_HOME: t.home } as NodeJS.ProcessEnv;
+    assert.equal(resolveConfigPath(env), path.join(t.home, 'config.json'));
+    assert.equal(resolveConfigPath({ ...env, MCP_APP_COMPONENTS_CONFIG: '/x/y.json' }), '/x/y.json');
+
+    const first = await prepareUserHome(env, legacy);
+    assert.equal(first.migratedFrom, legacy);
+    assert.ok(fs.statSync(t.userDir).isDirectory(), '사용자 컴포넌트 폴더를 미리 만들어 감시 대상이 되게 한다');
+    assert.deepEqual(await resolveEnabledComponents({ argv: [], env }), ['command-reviewer']);
+
+    // 이미 옮겨 온 뒤에는 사용자 폴더의 설정이 기준이고, 예전 파일로 덮어쓰지 않는다
+    fs.writeFileSync(path.join(t.home, 'config.json'), JSON.stringify({ enabled: [] }));
+    const second = await prepareUserHome(env, legacy);
+    assert.equal(second.migratedFrom, undefined);
+    assert.deepEqual(await resolveEnabledComponents({ argv: [], env }), []);
   } finally {
     t.cleanup();
   }

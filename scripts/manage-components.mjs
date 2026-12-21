@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 내장 프리셋 및 커스텀 컴포넌트 활성화/비활성화 CLI (mcp-app-components.json 관리).
+ * 내장 프리셋 및 커스텀 컴포넌트 활성화/비활성화 CLI (~/.mcp-app-components/config.json 관리).
  * 사용법:
  *   npm run add:component -- command-reviewer
  *   npm run add:component -- --all
@@ -13,18 +13,23 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const configPath = process.env.MCP_APP_COMPONENTS_CONFIG || path.join(rootDir, 'mcp-app-components.json');
 
 const coreEntry = path.join(rootDir, 'packages', 'core-runtime', 'dist', 'index.js');
 
-/** 내장 폴더뿐 아니라 MCP_APP_COMPONENTS_PATH · 사용자 폴더의 컴포넌트까지 core 카탈로그 기준으로 찾는다. */
-async function listAvailableIds() {
-  let core;
+/** core-runtime 빌드 결과를 불러와 서버와 같은 설정 파일 위치(~/.mcp-app-components/config.json)를 쓴다. */
+async function loadCore() {
   try {
-    core = await import(pathToFileURL(coreEntry).href);
+    return await import(pathToFileURL(coreEntry).href);
   } catch {
     throw new Error('core-runtime 빌드 결과가 없습니다. npm run build:core 를 먼저 실행하세요.');
   }
+}
+const core = await loadCore();
+await core.prepareUserHome();
+const configPath = core.resolveConfigPath();
+
+/** 내장 폴더뿐 아니라 MCP_APP_COMPONENTS_PATH · 사용자 폴더의 컴포넌트까지 core 카탈로그 기준으로 찾는다. */
+async function listAvailableIds() {
   const catalog = await core.inspectComponentCatalog({ configPath });
   return catalog.items.map((item) => item.id).sort((a, b) => a.localeCompare(b));
 }
@@ -44,6 +49,7 @@ async function readEnabled() {
 
 async function writeEnabled(enabled) {
   const uniqueSorted = Array.from(new Set(enabled)).sort((a, b) => a.localeCompare(b));
+  await fs.mkdir(path.dirname(configPath), { recursive: true });
   await fs.writeFile(configPath, JSON.stringify({ enabled: uniqueSorted }, null, 2) + '\n', 'utf-8');
   return uniqueSorted;
 }

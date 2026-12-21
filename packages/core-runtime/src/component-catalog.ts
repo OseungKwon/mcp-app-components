@@ -4,7 +4,7 @@ import { renderUiDocumentCard } from './adapters/terminal-card.js';
 import {
   type ComponentDir,
   type ComponentSource,
-  DEFAULT_CONFIG_PATH,
+  resolveConfigPath,
   discoverAllComponentManifests,
   importComponentManifest,
   resolveComponentDirs,
@@ -265,6 +265,7 @@ async function readEnabledList(configPath: string): Promise<string[]> {
 
 async function writeEnabledList(configPath: string, enabled: string[]): Promise<string[]> {
   const uniqueSorted = Array.from(new Set(enabled)).sort((a, b) => a.localeCompare(b));
+  await fsp.mkdir(path.dirname(configPath), { recursive: true });
   await fsp.writeFile(configPath, JSON.stringify({ enabled: uniqueSorted }, null, 2) + '\n', 'utf-8');
   return uniqueSorted;
 }
@@ -275,7 +276,7 @@ export async function mutateComponentCatalog(params: {
   componentsDir?: string;
   configPath?: string;
 }): Promise<{ message: string; enabled: string[] }> {
-  const configPath = params.configPath ?? process.env.MCP_APP_COMPONENTS_CONFIG ?? DEFAULT_CONFIG_PATH;
+  const configPath = params.configPath ?? resolveConfigPath();
   const id = params.componentId.trim();
 
   if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {

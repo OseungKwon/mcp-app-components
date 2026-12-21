@@ -10,7 +10,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const configPath = process.env.MCP_APP_COMPONENTS_CONFIG || path.join(rootDir, 'mcp-app-components.json');
 
 const DECLARATIVE_BLOCKS = [
   { type: 'chart', summary: '시계열/메트릭 라인 차트 (TUI Braille 지원)' },
@@ -25,14 +24,20 @@ const DECLARATIVE_BLOCKS = [
 
 const coreEntry = path.join(rootDir, 'packages', 'core-runtime', 'dist', 'index.js');
 
-/** core의 카탈로그를 그대로 써서 Settings와 같은 우선순위 · 출처로 목록을 만든다 (저장소 밖 폴더 포함). */
-async function inspectComponents() {
-  let core;
+/** core-runtime 빌드 결과를 불러와 서버와 같은 설정 파일 위치(~/.mcp-app-components/config.json)를 쓴다. */
+async function loadCore() {
   try {
-    core = await import(pathToFileURL(coreEntry).href);
+    return await import(pathToFileURL(coreEntry).href);
   } catch {
     throw new Error('core-runtime 빌드 결과가 없습니다. npm run build:core 를 먼저 실행하세요.');
   }
+}
+const core = await loadCore();
+await core.prepareUserHome();
+const configPath = core.resolveConfigPath();
+
+/** core의 카탈로그를 그대로 써서 Settings와 같은 우선순위 · 출처로 목록을 만든다 (저장소 밖 폴더 포함). */
+async function inspectComponents() {
   const catalog = await core.inspectComponentCatalog({ configPath });
   return catalog.items.map((item) => ({
     id: item.id,
