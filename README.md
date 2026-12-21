@@ -69,9 +69,11 @@ By default, only the generic core tools (`view`, `settings`, `ui_state`) are exp
 
 ## Setup
 
-### Quick start (`npx` / plugins)
+Published on **npm** (`mcp-app-components`) and the **Official MCP Registry** (`io.github.OseungKwon/mcp-app-components`).
 
-Once published to npm, add the server without cloning or building:
+### Quick start (`npx` / MCP hosts)
+
+**Antigravity · Claude Desktop · Cursor · VS Code (`mcp_config.json` / `mcp.json`)**
 
 ```json
 {
@@ -84,15 +86,38 @@ Once published to npm, add the server without cloning or building:
 }
 ```
 
-- **Claude Code plugin**:
-  ```text
-  /plugin marketplace add OseungKwon/mcp-app-components
-  /plugin install mcp-app-components
-  ```
-- **Gemini CLI extension**:
-  ```bash
-  gemini extensions install https://github.com/OseungKwon/mcp-app-components
-  ```
+**Claude Code**
+
+```text
+# Plugin (MCP server + skill)
+/plugin marketplace add OseungKwon/mcp-app-components
+/plugin install mcp-app-components
+```
+
+```bash
+# MCP server only
+claude mcp add mcp-app-components -- npx -y mcp-app-components@latest
+```
+
+**Codex CLI / Codex App**
+
+```bash
+codex mcp add mcp-app-components -- npx -y mcp-app-components@latest
+```
+
+> If you use `nvm` with the Codex macOS GUI app, install globally (`npm install -g mcp-app-components@latest`) and register the absolute paths to `node` and `mcp-app-components`.
+
+### Usage
+
+Talk to your agent naturally, or name the server/tool explicitly (`mcp-app-components`'s `view`, `save_component`, `change_component`, `settings`, `command_review`):
+
+- *"Show API latency `[14, 22, 48, 84, 35, 25]` as a chart and table using `mcp-app-components` `view`"*
+- *"Create a reusable pre-deploy checklist card with `save_component`"*
+- *"Enable `command-reviewer`"* / *"Delete the checklist card"* (`change_component`)
+- *"Open `mcp-app-components` `settings` to see installed cards"*
+- *"Review `kubectl rollout restart deployment/api -n production` with `command_review`"*
+
+Read-only tools (`view`, `settings`, `ui_state`, `get_ui_payload`, and `presenter` components without `prepare`/`execute`) expose MCP standard `readOnlyHint: true` annotations so supporting hosts can reduce repeated confirmation prompts.
 
 ### From source
 

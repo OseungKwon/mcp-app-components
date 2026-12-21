@@ -69,9 +69,11 @@ React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바
 
 ## 설치 및 연결
 
-### 빠른 시작 (`npx` / 플러그인)
+**npm** (`mcp-app-components`)과 **공식 MCP Registry** (`io.github.OseungKwon/mcp-app-components`)에 배포되어 있습니다.
 
-npm 배포 이후에는 저장소를 내려받거나 빌드하지 않고 바로 연결할 수 있습니다.
+### 빠른 시작 (`npx` / MCP 호스트 등록)
+
+**Antigravity · Claude Desktop · Cursor · VS Code (`mcp_config.json` / `mcp.json`)**
 
 ```json
 {
@@ -84,15 +86,38 @@ npm 배포 이후에는 저장소를 내려받거나 빌드하지 않고 바로 
 }
 ```
 
-- **Claude Code 플러그인**:
-  ```text
-  /plugin marketplace add OseungKwon/mcp-app-components
-  /plugin install mcp-app-components
-  ```
-- **Gemini CLI 확장**:
-  ```bash
-  gemini extensions install https://github.com/OseungKwon/mcp-app-components
-  ```
+**Claude Code**
+
+```text
+# 플러그인 (MCP 서버 + 스킬 함께 설치)
+/plugin marketplace add OseungKwon/mcp-app-components
+/plugin install mcp-app-components
+```
+
+```bash
+# MCP 서버만 등록
+claude mcp add mcp-app-components -- npx -y mcp-app-components@latest
+```
+
+**Codex CLI / Codex 앱**
+
+```bash
+codex mcp add mcp-app-components -- npx -y mcp-app-components@latest
+```
+
+> `nvm` 환경에서 Codex macOS GUI 앱을 쓰는 경우, 전역 설치(`npm install -g mcp-app-components@latest`) 후 `node`와 `mcp-app-components`의 절대 경로로 등록하면 안정적으로 연결됩니다.
+
+### 사용법
+
+자연어로 요청하거나, 서버와 도구 이름을 함께 적으면 더 정확하게 호출됩니다 (`mcp-app-components`의 `view`, `save_component`, `change_component`, `settings`, `command_review`):
+
+- *"API 지연 시간 `14, 22, 48, 84, 35, 25ms`를 `mcp-app-components` `view`로 차트랑 표로 보여줘"*
+- *"배포 전 체크리스트를 표로 보여 주는 카드 만들어줘 (`save_component`)"*
+- *"`command-reviewer` 켜줘"* / *"체크리스트 카드 지워줘"* (`change_component`)
+- *"`mcp-app-components` `settings` 보여줘"*
+- *"`kubectl rollout restart deployment/api -n production` 실행 전에 `command_review`로 검토해줘"*
+
+읽기 전용 도구(`view`, `settings`, `ui_state`, `get_ui_payload` 및 `prepare`/`execute` 없는 `presenter` 컴포넌트)는 MCP 표준 `readOnlyHint: true` annotations를 노출하므로, 이를 지원하는 호스트에서는 반복 확인 창을 줄일 수 있습니다.
 
 ### 소스에서 직접 빌드
 
