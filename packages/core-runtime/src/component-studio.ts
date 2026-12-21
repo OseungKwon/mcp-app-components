@@ -264,6 +264,8 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
       '사용자가 원하는 카드 · 뷰어 · 승인 카드를 대화 안에서 만들거나 고친다. 사용자에게 npm 명령을 안내하지 말고 이 도구를 쓴다.',
       '사용자가 승인 화면에서 소스를 확인하고 승인해야 ~/.mcp-app-components/components/<id>/manifest.ts 에 저장되고 바로 켜진다.',
       '규칙: import 금지(런타임 kit의 z · defineComponent · runCommand만 사용), id는 요청 id와 같게, 화면은 toUiDocument 블록(kv · table · code · diff · callout · actions · chart · form)으로.',
+      'toUiDocument의 인자는 입력값이 아니라 ctx다: presenter는 ctx.uiPayload가 파싱된 입력, executor는 ctx.uiPayload가 execute가 돌려준 uiPayload다. ctx.uiPayload가 없으면 null을 돌려준다.',
+      "예: toUiDocument: (ctx) => ctx.uiPayload ? { title: '제목', status: 'info', blocks: [{ type: 'table', columns: ['항목'], rows: ctx.uiPayload.items.map((i) => [i]) }] } : null",
       '상태를 바꾸는 작업은 prepare에서 실행할 내용을 확정해 requiresApproval: true와 reviewCard를 돌려주고 execute에서 한 번 실행한다. 셸 인자는 작은따옴표로 감싼다.',
       '고칠 때는 같은 id로 전체 소스를 다시 보낸다. 오류가 나면 메시지를 보고 고쳐 다시 호출한다.',
     ].join(' '),
