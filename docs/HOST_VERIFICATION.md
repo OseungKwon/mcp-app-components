@@ -129,6 +129,23 @@ MCPJam Inspector 3.33.0 (MCP Apps를 지원하는 GUI 호스트)
 - 승인 뒤 카드는 「승인 후 1회 실행했습니다」 메시지를 호스트 대화로 보냅니다. MCPJam Playground는 이 메시지를 자기 쪽 모델(Claude Haiku)에 넘겼고, 모델은 `run_component`로 새 컴포넌트를 실행했습니다. GUI 호스트에서는 승인 결과가 에이전트에게 이어진다는 뜻이고, 대화 기록(소스 포함)이 그 호스트의 모델로 간다는 뜻이기도 합니다.
 - 브라우저 로그에 `csp-violation` 3건이 찍혔지만 화면 동작에는 영향이 없었습니다. 원인은 아직 보지 않았습니다.
 
+**Claude Desktop 19.39161.4 (2026-12-21)**
+- 승인 카드로 `todo-table` 설치 → 파일 저장 · 켜기 · `tools/list_changed` 뒤 도구 목록을 다시 받아 감.
+- 승인 뒤 카드가 보낸 `ui/message`는 바로 전송되지 않고 입력창에 들어감 (호스트 정책). Antigravity는 바로 보냄. 그래서 문구를 호스트와 상관없이 사실인 「결과를 대화에 넘김」 하나로 쓰고, 결과는 `ui/update-model-context`로 먼저 남긴다.
+
+**Antigravity 앱 (2026-12-21)**
+- `~/.gemini/antigravity/mcp_config.json`(→ `~/.gemini/config/mcp_config.json`)에 넣은 서버는 플러그인 목록에는 안 보이지만 불러와짐 (`~/.gemini/antigravity/mcp/<서버>/`에 도구 목록 저장).
+- 승인 카드: 높이 상한(`containerDimensions.maxHeight`)을 보내 긴 카드는 접히고 「자세히 보기」가 나옴. 넓은 화면은 지원한다고 알리지 않아 「넓게 보기」는 숨김. 긴 경로가 가로로 잘리던 문제는 줄바꿈으로 고침.
+
+**Claude Code 2.1.353 터미널 (2026-12-21)**
+- 승인 창: 입력 항목 없이 Accept · Decline만. 처음 커서는 Decline(호스트가 정함, 서버가 바꿀 수 없음).
+- 결과에 `structuredContent`가 있으면 글(`content`)을 모델에게 넘기지 않음 → 그린 카드를 `structuredContent.terminalCard`에도 넣어 해결.
+- 서버가 연결 직후(`oninitialized`) 보낸 승인 창은 띄우지 않고 바로 `cancel` → 「설치 직후 묻기」는 불가. 카드를 처음 쓸 때 묻는다.
+- 카드를 처음 쓸 때 덮는 화면을 켤지 묻는 승인 창 → Accept → 셸 설정에 구역 추가 → 다음 `claude` 실행에서 덮는 화면 확인 → 「터미널 화면 꺼 줘」로 원래 파일과 똑같이 되돌아옴.
+- 결과에 붙인 안내를 에이전트가 처음엔 낯선 지시로 의심함 → 서버 소개(instructions)에 이 동작을 적고 안내 문구에서 지시를 빼니 자연스럽게 전함.
+- `save_component` 승인 창 첫 3줄: 「[MEDIUM] 새 카드 설치 · <id> — AI 설명」 · 「서버 확인: … ✓ AI 설명과 같아요」 · 「실행: …」. 에이전트가 따로 시키지 않아도 `explanation`을 채움.
+
 **아직 확인할 것**
-- Claude Desktop · Antigravity App에서 같은 승인 바로 설치되는지 (MCPJam과 같은 MCP Apps 규격이라 동작할 것으로 보지만 직접 확인은 안 함)
+- Claude Desktop이 높이 상한을 보내는지, 「넓게 보기」가 동작하는지
+- Gemini CLI · Codex가 보내는 클라이언트 이름 (덮는 화면 제안 대상 판별)
 - MCPJam에서 찍힌 `csp-violation`의 원인
