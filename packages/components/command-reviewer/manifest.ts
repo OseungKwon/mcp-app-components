@@ -189,7 +189,19 @@ const commandReviewerComponent: ComponentDefinition<
   prepare: prepareCommandAction,
   execute: executeCommandAction,
   toUiDocument: commandToUiDocument,
-  formatTextSummary: (ctx) => {
+  formatTextSummary: (ctx, mode) => {
+    if (mode === 'llm-compact') {
+      if (ctx.pendingPlan) {
+        return `[승인 대기] ${ctx.pendingPlan.reviewCard.risk.level.toUpperCase()} — Command Review (planId: ${ctx.pendingPlan.planId}). UI 카드에서 사용자 승인을 기다리는 중입니다.`;
+      }
+      if (ctx.uiPayload) {
+        const status = ctx.uiPayload.dryRun
+          ? 'Dry-run 완료'
+          : `Exit ${ctx.uiPayload.exitCode ?? '-'} · ${ctx.uiPayload.durationMs}ms`;
+        return `[Command Review] ${ctx.uiPayload.title} — ${status}`;
+      }
+      return 'Command Reviewer 준비됨';
+    }
     if (ctx.pendingPlan) {
       return formatApprovalTerminalCard({
         title: 'Command Reviewer',

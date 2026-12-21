@@ -114,6 +114,8 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
 
     assert.equal(structured.status, 'pending_approval');
     assert.equal(structured.riskLevel, 'high');
+    const proposeText = (proposeRes.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.equal(proposeText.includes('╭─'), false, 'GUI host must receive compact text, not terminal box');
     assert.ok(metaPayload?.pendingPlan?.planHash.startsWith('hmac-sha256:'));
     assert.ok(metaPayload?.pendingPlan?.reviewCard.rollback?.value?.includes('rollout undo'));
 
