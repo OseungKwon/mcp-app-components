@@ -12,6 +12,8 @@
 4. 승인 화면이 뜹니다. 전체 소스, 수정이면 바뀐 부분, 위험 요소가 함께 보입니다.
 5. 승인하면 저장 → 실제로 불러와 검증 → 켜기 → 도구 목록 갱신(`tools/list_changed`)까지 끝납니다. 불러오기에 실패하면 되돌리고 오류를 에이전트에 돌려줍니다.
 
+끄기 · 켜기 · 지우기도 대화로 합니다. "todo-board 카드 지워 줘"라고 하면 에이전트가 `change_component`(`id`, `action`: `enable` · `disable` · `delete`)를 부르고, 같은 승인 화면을 거칩니다. 지우기 전에 폴더째 `~/.mcp-app-components/.backups/<id>/<시각>/`에 복사하고, "다시 살려 줘"라고 하면 에이전트가 백업의 `manifest.ts`를 `save_component`로 다시 저장합니다. 내장 컴포넌트와 공유 폴더 컴포넌트는 끄기만 됩니다.
+
 고칠 때도 같습니다. "버튼 하나 더 넣어 줘"라고 하면 에이전트가 같은 id로 전체 소스를 다시 보내고, 승인 화면에 바뀐 부분이 표시됩니다. 이전 버전은 `~/.mcp-app-components/.backups/<id>/`에 남습니다.
 
 ### 호스트별 승인 방법
@@ -73,7 +75,7 @@ MCP 서버 설정에서 env로 지정합니다.
 }
 ```
 
-`npm run list:components`와 Settings 화면에서 각 컴포넌트의 출처를 확인할 수 있습니다. Settings에서 삭제할 수 있는 건 사용자 폴더와 내장 폴더의 커스텀 컴포넌트뿐입니다. 공유 폴더(`path`)의 컴포넌트는 실수로 지우지 않도록 막아 두었습니다.
+`npm run list:components`와 Settings 화면에서 각 컴포넌트의 출처를 확인할 수 있습니다. Settings · `change_component`로 지울 수 있는 건 사용자 폴더와 내장 폴더의 커스텀 컴포넌트뿐입니다. 공유 폴더(`path`)의 컴포넌트는 실수로 지우지 않도록 막아 두었습니다.
 
 ## manifest 쓰는 법
 
@@ -118,7 +120,6 @@ export default ({ z, defineComponent, runCommand }: any) =>
 ## 앞으로 할 일
 
 - 승인 전에도 안전하게 미리보기: 권한을 막은 별도 프로세스(Node permission model, 빈 env)에서 불러와 화면을 그려 보기
-- 대화로 끄기 · 삭제하기 (지금은 Settings 화면에서만)
 - 프로젝트의 `.mcp-apps/components`를 MCP roots로 자동 인식하고, 처음 한 번 신뢰를 확인하는 절차
 - 코드 없이 YAML · JSON으로 쓰는 선언형 컴포넌트, `view` 화면을 그대로 컴포넌트로 저장하는 기능
 - 기존 카드(command-reviewer 등)에 규칙 묶음을 끼워 확장하는 방식, git · npm 설치 명령

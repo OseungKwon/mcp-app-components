@@ -99,6 +99,7 @@ You can also toggle presets dynamically without editing `mcp.json` (`npm run add
 No commands needed. Ask your agent, for example "make a card that shows the pre-release checklist as a table".
 The agent sends the card source through `save_component`; the approval screen (GUI approval bar or the terminal approval prompt) shows the full source and its risks.
 Once you approve, it is saved to `~/.mcp-app-components/components/<id>/manifest.ts` and enabled right away. Edits work the same way, with the changed lines shown for approval.
+To turn a card off, back on, or delete it, just say so ("delete the todo-board card"). The agent uses `change_component`, you approve it the same way, and deletes are backed up to `~/.mcp-app-components/.backups` first.
 Agent-written code never runs before approval, and an install that fails to load is rolled back. Your cards and the enabled list live in `~/.mcp-app-components`, so they survive reboots and reinstalls.
 
 To create files yourself instead, run `npm run create:component -- <id> --user` to scaffold a build-less component (a single `manifest.ts`) in `~/.mcp-app-components/components`. Shared team folders can be added with `MCP_APP_COMPONENTS_PATH`. See [docs/EXTERNAL_COMPONENTS.md](./docs/EXTERNAL_COMPONENTS.md).

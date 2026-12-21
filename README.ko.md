@@ -102,6 +102,8 @@ MCP 클라이언트 설정(Claude Desktop, Cursor, Antigravity 등)에 서버를
 2. 에이전트가 `save_component`로 카드 소스를 넘기면, 승인 화면(GUI 승인 바 · 터미널 승인 프롬프트)에 전체 소스와 위험 요소가 표시됩니다.
 3. 승인하면 `~/.mcp-app-components/components/<id>/manifest.ts`에 저장되고 바로 켜집니다. 고칠 때도 "버튼 하나 더 넣어 줘"처럼 말하면 바뀐 부분을 보여 주고 다시 승인받습니다.
 
+4. 끄거나 다시 켜거나 지울 때도 "todo-board 카드 지워 줘"처럼 말하면 됩니다. 에이전트가 `change_component`로 요청하고 똑같이 승인받습니다. 지울 때는 먼저 `~/.mcp-app-components/.backups`에 복사해 두므로 "다시 살려 줘"로 되돌릴 수 있습니다.
+
 에이전트가 쓴 코드는 승인 전에는 실행되지 않고, 승인 후 불러오기에 실패하면 자동으로 되돌립니다. 만든 카드와 켜 둔 목록은 모두 `~/.mcp-app-components`에 있어서, 재부팅하거나 이 저장소를 다시 받아도 그대로 남습니다.
 
 직접 파일로 만들고 싶다면 `npm run create:component -- <id> --user`로 `~/.mcp-app-components/components`에 빌드 없는 컴포넌트(`manifest.ts` 한 파일)를 만드세요. 팀이 함께 쓰는 폴더는 `MCP_APP_COMPONENTS_PATH`로 추가할 수 있습니다. 자세한 내용은 [docs/EXTERNAL_COMPONENTS.md](./docs/EXTERNAL_COMPONENTS.md)를 참고하세요.
