@@ -133,10 +133,10 @@ export function ApprovalBar({
             borderRadius: 6,
             background: 'var(--ui-bg)',
             border: '1px solid var(--ui-border)',
-            overflowX: 'auto',
-            whiteSpace: 'pre',
+            // 승인할 명령은 접힌 상태에서도 전부 보여야 한다: 가로로 잘리거나 높이로 잘리지 않게 줄바꿈한다
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
             fontSize: 12,
-            ...(open ? {} : { maxHeight: '4.8em', overflowY: 'hidden' as const }),
           }}
         >
           {reviewCard.commandPreview}
@@ -244,8 +244,8 @@ export function ApprovalBar({
               style={{
                 margin: 0,
                 fontSize: 12,
-                overflowX: 'auto',
-                whiteSpace: 'pre',
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
               }}
             >
               {reviewCard.rollback.value}
