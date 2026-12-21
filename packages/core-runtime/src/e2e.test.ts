@@ -729,3 +729,37 @@ test('E2E Settings: enable/disable is refused (not silently reverted) when MCP_A
     await pair.close();
   }
 });
+
+test('terminal hosts get the drawn card in structuredContent.terminalCard too; GUI hosts do not', async () => {
+  for (const [label, caps, expectCard] of [
+    ['cli', { elicitation: { form: {} } }, true],
+    ['gui', { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }, false],
+  ] as const) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-card-home-'));
+    const prevHome = process.env.MCP_APP_COMPONENTS_HOME;
+    process.env.MCP_APP_COMPONENTS_HOME = home;
+    const runtime = createAgentUiRuntimeServer([]);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'some-cli', version: '1' }, { capabilities: caps as never });
+    await Promise.all([runtime.server.connect(st), client.connect(ct)]);
+    try {
+      const out = (await client.callTool({
+        name: 'view',
+        arguments: { title: '표', blocks: [{ type: 'table', columns: ['항목'], rows: [['가']] }] },
+      })) as {
+        structuredContent?: { terminalCard?: string };
+      };
+      if (expectCard) {
+        assert.ok(out.structuredContent?.terminalCard?.includes('╭─ [INFO] 표'), `${label}: ${JSON.stringify(out.structuredContent)}`);
+      } else {
+        assert.equal(out.structuredContent?.terminalCard, undefined, label);
+      }
+    } finally {
+      await client.close();
+      await runtime.server.close();
+      fs.rmSync(home, { recursive: true, force: true });
+      if (prevHome === undefined) delete process.env.MCP_APP_COMPONENTS_HOME;
+      else process.env.MCP_APP_COMPONENTS_HOME = prevHome;
+    }
+  }
+});

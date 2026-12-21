@@ -42,8 +42,6 @@ Every component implementing `toUiDocument` works across GUI and terminal hosts 
 3. **MCP Elicitation (`elicitInput`)**: Native terminal confirmation for pending approvals. No form fields: Accept approves, Decline or cancel stops.
 4. **Unicode terminal card**: Plain text card fallback when neither UI nor Elicitation is supported. Also placed in `structuredContent.terminalCard`, because some hosts pass only structured content to the model.
 
-The full-screen terminal overlay (2) is offered the first time a card is shown in a terminal CLI: the server asks in an approval prompt, and on Accept adds a marked block to your shell rc file so it applies from the next launch. Saying "turn off the terminal view" removes only that block via `terminal_overlay`.
-
 ### 4. Approval gate & security boundaries
 - **Single-use `ActionPlan` (`planHash` CAS)**: `approve_action_plan` and `cancel_action_plan` are registered with `visibility: ["app"]`. `planHash` is an HMAC signed with a per-process secret, so the model cannot recompute it, and on hosts without the UI extension (terminal hosts that ignore `visibility`) the server rejects `approve_action_plan` outright. In terminals, approval happens only through the TUI overlay or an Elicitation prompt.
 - **Approvers see what will run**: secret masking exists for the model and logs, so values containing command substitution (`$( )`, backticks) are never masked; they are shown verbatim and the risk is raised to critical.

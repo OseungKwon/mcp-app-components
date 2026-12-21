@@ -42,8 +42,6 @@ React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바
 3. **MCP Elicitation (`elicitInput`)**: 승인 대기 작업을 위한 터미널 네이티브 확인 프롬프트. 입력 항목 없이 Accept(승인) · Decline · 취소만 씁니다
 4. **유니코드 터미널 카드**: UI와 Elicitation을 모두 지원하지 않는 환경용 텍스트 카드. `structuredContent.terminalCard`에도 넣어, 글(content)을 모델에게 넘기지 않는 호스트에서도 보입니다
 
-터미널 덮는 화면(2번)은 터미널 CLI에서 카드를 처음 보여 줄 때 서버가 승인 창으로 켤지 묻습니다. Accept하면 셸 설정 파일(`~/.zshrc` 등)에 표시한 구역을 넣어 다음 실행부터 적용하고, "터미널 화면 꺼 줘"라고 하면 `terminal_overlay`로 그 구역만 지웁니다.
-
 ### 4. 승인 게이트 & 보안 경계
 - **1회용 `ActionPlan` (`planHash` CAS)**: `approve_action_plan`, `cancel_action_plan`은 `visibility: ["app"]`으로 등록됩니다. `planHash`는 서버 기동마다 만드는 비밀 키로 HMAC 서명되어 모델이 재계산할 수 없고, UI 확장을 지원하지 않는 호스트(visibility를 해석하지 않는 터미널 호스트)에서는 서버가 `approve_action_plan` 호출 자체를 거부합니다. 터미널에서는 TUI 오버레이 또는 Elicitation 프롬프트로만 승인합니다.
 - **승인자는 실행될 내용을 본다**: 시크릿 마스킹은 모델과 로그를 위한 것이므로, 명령 치환(`$( )`, 백틱)이 든 값은 마스킹하지 않고 원문을 보여 주며 위험도를 critical로 올립니다.

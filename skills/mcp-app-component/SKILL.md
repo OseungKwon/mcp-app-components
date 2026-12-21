@@ -46,7 +46,7 @@ npm run add:component -- <preset-id>
 - 고칠 때는 같은 `id`로 전체 소스를 다시 보낸다. 승인 화면에 바뀐 부분이 표시된다.
 - 새 도구가 도구 목록에 바로 보이지 않으면 `run_component`(`componentId`, `input`)로 실행한다.
 - 사용자가 끄기 · 켜기 · 지우기를 요청하면 `change_component`(`id`, `action`)를 쓴다. id는 도구 이름이 아니라 컴포넌트 id다(`release_check` → `release-check`). 지운 카드를 되살릴 때는 결과에 나온 백업 폴더의 `manifest.ts`를 읽어 `save_component`로 다시 보낸다.
-- 사용자가 터미널 덮는 화면을 켜거나 끄고 싶다고 하면 `terminal_overlay`(`action`, `commands`)를 쓴다. 결과에 `terminalCard`가 있으면 사용자는 도구 결과를 못 보니 답에 그대로 보여 준다.
+- 결과에 `terminalCard`가 있으면 사용자는 도구 결과를 못 보니 답에 그대로 보여 준다.
 - 승인할 화면이 없는 호스트(GUI · Elicitation · TUI 오버레이 모두 없음)에서는 설치할 수 없다. 이때는 Claude Code · Claude Desktop · Antigravity App처럼 승인 화면이 있는 호스트를 안내한다.
 
 ### 3-1. 저장소 개발자용 스캐폴딩 (보조)
