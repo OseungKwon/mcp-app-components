@@ -63,6 +63,12 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
     assert.ok(byName.has('get_ui_payload'));
     assert.ok(byName.has('ui_state'));
 
+    // 읽기 전용 UI 도구에는 MCP 표준 readOnlyHint annotations가 붙어야 함
+    for (const roTool of ['view', 'settings', 'ui_state', 'get_ui_payload']) {
+      assert.equal(byName.get(roTool)?.annotations?.readOnlyHint, true, `${roTool} should be readOnlyHint: true`);
+    }
+    assert.notEqual(byName.get('command_review')?.annotations?.readOnlyHint, true);
+
     // LLM 입력 스키마에 confirmed 및 openInBrowser 플래그가 없어야 함
     for (const toolName of ['command_review']) {
       const props = (byName.get(toolName)?.inputSchema.properties ?? {}) as Record<string, unknown>;
@@ -555,6 +561,9 @@ test('E2E custom Presenter component: Data-In, toUiDocument fallback, and submit
   await Promise.all([runtime.server.connect(serverTransport), client.connect(clientTransport)]);
 
   try {
+    const presenterTool = (await client.listTools()).tools.find((t) => t.name === 'issue_picker');
+    assert.equal(presenterTool?.annotations?.readOnlyHint, true);
+
     // 1) Data-In: prepare/execute/formatTextSummary 없이도 toUiDocument로 유니코드 카드 자동 렌더링
     const openRes = await client.callTool({
       name: 'issue_picker',

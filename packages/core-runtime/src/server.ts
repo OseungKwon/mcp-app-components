@@ -59,6 +59,13 @@ async function readUiBundleOrFallback(filePath: string, title: string): Promise<
 
 const UI_EXTENSION_ID = 'io.modelcontextprotocol/ui';
 
+const READ_ONLY_TOOL_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
+
 function containsCommandSubstitution(value: string): boolean {
   return /\$\(|`/.test(value);
 }
@@ -534,6 +541,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       };
     }
 
+    const isReadOnlyPresenter = !component.prepare && !component.execute;
     const tool = registerAppTool(
       server,
       toolName,
@@ -541,6 +549,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         title: component.title,
         description: component.description,
         inputSchema: toolShape,
+        ...(isReadOnlyPresenter ? { annotations: READ_ONLY_TOOL_ANNOTATIONS } : {}),
         _meta: toolMeta,
       },
       async (args: Record<string, unknown>) => {
@@ -676,6 +685,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         componentId: z.string().min(1),
         sessionId: z.string().min(1),
       },
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
       _meta: {
         ui: {
           visibility: ['app'],
@@ -822,6 +832,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       description:
         '차트·표·요약 카드·코드·Diff·버튼·폼 블록을 조합해 사이드 패널 또는 터미널에 즉석 UI를 렌더링합니다.',
       inputSchema: UiDocumentInputSchema.shape,
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
       _meta: {
         ui: {
           resourceUri: universalResourceUri,
@@ -998,6 +1009,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         selectedId: z.string().optional().describe('처음 선택해 보여줄 컴포넌트 ID'),
         sessionId: z.string().optional(),
       },
+      annotations: READ_ONLY_TOOL_ANNOTATIONS,
       _meta: {
         ui: {
           resourceUri: managerResourceUri,
@@ -1079,6 +1091,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       componentId: z.string().optional(),
       sessionId: z.string().optional(),
     },
+    READ_ONLY_TOOL_ANNOTATIONS,
     async ({ componentId, sessionId }) => {
       if (componentId && sessionId) {
         const snap = sessionStore.get(componentId, sessionId);
