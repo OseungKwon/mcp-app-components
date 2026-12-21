@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -216,6 +217,44 @@ test('Settings catalog lists external components with their source, and only del
 
       await mutateComponentCatalog({ action: 'delete', componentId: 'hello-card', configPath: t.configPath });
       assert.equal(fs.existsSync(path.join(t.userDir, 'hello-card')), false);
+    });
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('create:component --dir scaffolds build-less presenter and executor manifests that load and run', async () => {
+  const t = makeTempLayout();
+  const script = path.resolve(DEFAULT_COMPONENTS_DIR, '..', '..', 'scripts', 'create-component.mjs');
+  try {
+    execFileSync(process.execPath, [script, 'item-picker', '--dir', t.shared], { stdio: 'pipe' });
+    execFileSync(process.execPath, [script, 'task-runner', '--dir', t.shared, '--mode', 'executor'], { stdio: 'pipe' });
+    assert.deepEqual(fs.readdirSync(path.join(t.shared, 'task-runner')), ['manifest.ts']);
+
+    await withEnv({ MCP_APP_COMPONENTS_HOME: t.home, MCP_APP_COMPONENTS_PATH: t.shared }, async () => {
+      const components = await loadComponentsFromDisk({ enabledIds: ['item-picker', 'task-runner'] });
+      assert.deepEqual(components.map((c) => c.id), ['item-picker', 'task-runner']);
+
+      const gui = await connectGui(components);
+      try {
+        const picked = await gui.client.callTool({
+          name: 'item_picker',
+          arguments: { items: [{ id: 'a', label: 'Alpha' }] },
+        });
+        const doc = (picked._meta as { agentUiPayload: { uiPayload: { document: { blocks: Array<{ type: string }> } } } })
+          .agentUiPayload.uiPayload.document;
+        assert.deepEqual(doc.blocks.map((b) => b.type), ['table', 'actions']);
+
+        // 입력값에 셸 문법이 있어도 작은따옴표로 감싸 그대로 출력된다
+        const pending = await gui.client.callTool({ name: 'task_runner', arguments: { target: "it's $(whoami)" } });
+        const plan = (pending._meta as { agentUiPayload: { pendingPlan: { planId: string; planHash: string } } })
+          .agentUiPayload.pendingPlan;
+        const done = await gui.client.callTool({ name: 'approve_action_plan', arguments: plan });
+        const out = (done._meta as { agentUiPayload: { uiPayload: { stdout: string } } }).agentUiPayload.uiPayload.stdout;
+        assert.equal(out, "작업 대상: it's $(whoami)\n");
+      } finally {
+        await gui.close();
+      }
     });
   } finally {
     t.cleanup();

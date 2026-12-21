@@ -3,8 +3,11 @@
  * 커스텀 컴포넌트 스캐폴딩 CLI
  * 사용법:
  *   npm run create:component -- <component-id> [--title "My Viewer"] [--mode presenter|executor]
+ *   npm run create:component -- <component-id> --user          # ~/.mcp-app-components/components 에 빌드 없는 컴포넌트 생성
+ *   npm run create:component -- <component-id> --dir <폴더>    # 지정 폴더(MCP_APP_COMPONENTS_PATH 등)에 생성
  */
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,6 +26,7 @@ function parseArgs(argv) {
   let id = '';
   let title = '';
   let mode = 'presenter';
+  let outDir = '';
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -30,12 +34,161 @@ function parseArgs(argv) {
       title = argv[++i];
     } else if (arg === '--mode' && argv[i + 1]) {
       mode = argv[++i];
+    } else if (arg === '--dir' && argv[i + 1]) {
+      outDir = argv[++i];
+    } else if (arg === '--user') {
+      outDir = userComponentsDir();
     } else if (!arg.startsWith('--') && !id) {
       id = arg;
     }
   }
 
-  return { id, title: title || (id ? toTitleCase(id) : ''), mode };
+  return { id, title: title || (id ? toTitleCase(id) : ''), mode, outDir };
+}
+
+function expandHome(p) {
+  return p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p;
+}
+
+function userComponentsDir() {
+  const home = process.env.MCP_APP_COMPONENTS_HOME?.trim() || path.join(os.homedir(), '.mcp-app-components');
+  return path.join(expandHome(home), 'components');
+}
+
+/**
+ * 저장소 밖에 만드는 빌드 없는 컴포넌트. manifest.ts 한 파일뿐이며,
+ * 런타임이 넘겨주는 kit(z · defineComponent · runCommand)만 쓰므로 node_modules · vite · tsconfig가 필요 없다.
+ * 화면은 toUiDocument 블록을 GUI(universal-view) · TUI 오버레이 · 터미널 카드가 같은 모양으로 그린다.
+ */
+function buildExternalManifestSource(id, title, mode) {
+  const header = `/**
+ * ${title} (${mode}) — 빌드 없이 쓰는 컴포넌트
+ * - 런타임이 넘겨주는 kit만 사용하므로 이 폴더에 node_modules가 필요 없습니다.
+ * - 화면은 toUiDocument가 만든 블록을 GUI · TUI 오버레이 · 터미널 카드가 같은 모양으로 그립니다.
+ * - 파일을 저장하면 실행 중인 서버가 다시 불러옵니다 (새 폴더를 처음 만든 경우에는 서버 재시작 필요).
+ */
+`;
+  if (mode === 'executor') {
+    return header + `
+// 입력값을 셸 명령에 넣을 때는 반드시 작은따옴표로 감싼다 (명령 주입 방지)
+const shellQuote = (value: string) => "'" + value.replace(/'/g, "'\\\\''") + "'";
+
+export default ({ z, defineComponent, runCommand }: any) =>
+  defineComponent({
+    id: ${JSON.stringify(id)},
+    title: ${JSON.stringify(title)},
+    description: ${JSON.stringify(`${title} — 실행할 작업을 승인 카드로 보여 주고, 사용자가 승인하면 한 번 실행합니다.`)},
+    inputSchema: z.object({
+      target: z.string().describe('작업 대상'),
+      sessionId: z.string().optional(),
+    }),
+
+    // 1단계: 부작용 없이 실행할 명령을 확정하고 승인 카드를 만든다
+    prepare: async (input: any) => {
+      // TODO: 실제로 실행할 명령으로 바꾸세요
+      const command = 'echo ' + shellQuote('작업 대상: ' + input.target);
+      return {
+        normalized: { ...input, command },
+        requiresApproval: true,
+        reviewCard: {
+          commandPreview: command,
+          risk: { level: 'medium', reasons: ['상태를 바꿀 수 있는 작업입니다.'] },
+          sideEffects: { value: [input.target + ' 변경'], provenance: 'estimated' },
+          // 승인 판단에 필요한 추가 정보 (모든 호스트에 같은 블록으로 표시)
+          details: [{ type: 'kv', title: '대상', items: [{ key: 'target', value: input.target }] }],
+        },
+      };
+    },
+
+    // 2단계: 사용자가 승인한 뒤 정확히 한 번 실행된다 (prepare에서 확정한 명령만 실행)
+    execute: async (normalized: any) => {
+      const res = await runCommand(normalized.command, { timeoutMs: 30_000 });
+      return {
+        summary: { exitCode: res.exitCode, timedOut: res.timedOut },
+        uiPayload: { stdout: res.stdout, stderr: res.stderr, exitCode: res.exitCode },
+      };
+    },
+
+    toUiDocument: (ctx: any) => {
+      const p = ctx.uiPayload;
+      if (!p) return null;
+      return {
+        title: ${JSON.stringify(`${title} 실행 결과`)},
+        status: p.exitCode === 0 ? 'ok' : 'error',
+        blocks: [
+          { type: 'code', title: 'stdout', content: p.stdout || '(출력 없음)' },
+          ...(p.stderr ? [{ type: 'code', title: 'stderr', content: p.stderr }] : []),
+        ],
+      };
+    },
+  });
+`;
+  }
+  return header + `
+export default ({ z, defineComponent }: any) =>
+  defineComponent({
+    id: ${JSON.stringify(id)},
+    title: ${JSON.stringify(title)},
+    description: ${JSON.stringify(`${title} — 에이전트가 넘긴 항목을 보여 주고, 사용자가 고른 결과를 돌려줍니다.`)},
+    inputSchema: z.object({
+      heading: z.string().optional().describe('화면 제목'),
+      items: z
+        .array(z.object({ id: z.string(), label: z.string(), detail: z.string().optional() }))
+        .default([])
+        .describe('보여 줄 항목'),
+      sessionId: z.string().optional(),
+    }),
+
+    toUiDocument: (ctx: any) => {
+      const p = ctx.uiPayload;
+      if (!p) return null;
+      return {
+        title: p.heading || ${JSON.stringify(title)},
+        status: 'info',
+        blocks: [
+          {
+            type: 'table',
+            title: '항목',
+            columns: ['ID', 'Label', 'Detail'],
+            rows: p.items.map((it: any) => [it.id, it.label, it.detail ?? '']),
+          },
+          // 버튼을 누르면 submit_ui_action으로 고른 항목이 에이전트에 전달된다
+          { type: 'actions', buttons: p.items.slice(0, 5).map((it: any) => ({ id: 'pick:' + it.id, label: it.label })) },
+        ],
+      };
+    },
+  });
+`;
+}
+
+async function createExternalComponent({ id, title, mode, outDir }) {
+  const baseDir = path.resolve(expandHome(outDir));
+  const targetDir = path.join(baseDir, id);
+  try {
+    await fs.access(targetDir);
+    console.error(`이미 존재하는 컴포넌트 디렉터리입니다: ${targetDir}`);
+    process.exit(1);
+  } catch {
+    // ok — does not exist
+  }
+  await fs.mkdir(targetDir, { recursive: true });
+  await fs.writeFile(path.join(targetDir, 'manifest.ts'), buildExternalManifestSource(id, title, mode), 'utf-8');
+
+  const inSearchPath =
+    baseDir === path.resolve(userComponentsDir()) ||
+    (process.env.MCP_APP_COMPONENTS_PATH ?? '')
+      .split(path.delimiter)
+      .filter(Boolean)
+      .some((p) => path.resolve(expandHome(p.trim())) === baseDir);
+
+  console.log(`\n[create-component] 생성 완료: ${path.join(targetDir, 'manifest.ts')} (mode=${mode}, 빌드 불필요)`);
+  console.log('다음 단계:');
+  console.log(`  1. manifest.ts 수정`);
+  if (!inSearchPath) {
+    console.log(`  2. MCP 서버 설정의 env에 MCP_APP_COMPONENTS_PATH=${baseDir} 추가`);
+  }
+  console.log(`  ${inSearchPath ? 2 : 3}. npm run add:component -- ${id}`);
+  console.log(`  ${inSearchPath ? 3 : 4}. MCP 호스트에서 ${id.replace(/-/g, '_')} 도구 사용`);
 }
 
 function buildManifestSource(id, title, mode) {
@@ -356,7 +509,7 @@ export default function App() {
 }
 
 async function main() {
-  const { id, title, mode } = parseArgs(process.argv.slice(2));
+  const { id, title, mode, outDir } = parseArgs(process.argv.slice(2));
   if (!id || !/^[a-z][a-z0-9-]{1,40}$/.test(id)) {
     console.error('사용법: npm run create:component -- <kebab-case-id> [--title "표시 이름"] [--mode presenter|executor]');
     process.exit(1);
@@ -364,6 +517,11 @@ async function main() {
   if (mode !== 'presenter' && mode !== 'executor') {
     console.error('--mode 는 presenter 또는 executor 만 지원합니다.');
     process.exit(1);
+  }
+
+  if (outDir) {
+    await createExternalComponent({ id, title, mode, outDir });
+    return;
   }
 
   const targetDir = path.join(rootDir, 'packages', 'components', id);
@@ -481,7 +639,8 @@ createRoot(document.getElementById('root')!).render(
   console.log('다음 단계:');
   console.log(`  1. packages/components/${id}/manifest.ts 와 view/App.tsx 수정`);
   console.log('  2. npm run build');
-  console.log('  3. MCP 호스트에서 서버 재연결 후 open_' + id.replace(/-/g, '_') + ' 도구 사용');
+  console.log(`  3. npm run add:component -- ${id}`);
+  console.log('  4. MCP 호스트에서 ' + id.replace(/-/g, '_') + ' 도구 사용');
 }
 
 main().catch((err) => {
