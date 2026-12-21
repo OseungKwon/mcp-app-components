@@ -24,6 +24,7 @@ import {
 import { detectEnabledOverride, loadComponentsFromDisk, resolveEnabledComponents } from './component-loader.js';
 import { COMPONENT_STUDIO_ID, createComponentStudio } from './component-studio.js';
 import { COMPONENT_SWITCH_ID, createComponentSwitch } from './component-switch.js';
+import { TERMINAL_OVERLAY_ID, createTerminalOverlaySwitch } from './terminal-overlay-switch.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
 import type { AnyComponentDefinition, FormatTextContext, HostCapabilities } from './types.js';
@@ -129,6 +130,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         '- save_component: Create or edit a custom card/viewer/approval card in the conversation (the user approves the source). Use this instead of telling the user to run npm commands.',
         '- run_component: Run any enabled component by id when its own tool is not in your tool list yet.',
         '- change_component: Enable, disable, or delete a component when the user asks in the conversation (the user approves; deletes are backed up).',
+        '- terminal_overlay: Turn the full-screen terminal card view on or off when the user asks (the user approves; applies from the next CLI launch).',
         ...componentInstructions,
         '- ui_state: Fetch the latest masked UI session snapshot.',
       ].join('\n'),
@@ -560,6 +562,8 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     coreComponentIds.add(COMPONENT_STUDIO_ID);
     registerComponent(createComponentSwitch({ reload: reloadFromDisk }));
     coreComponentIds.add(COMPONENT_SWITCH_ID);
+    registerComponent(createTerminalOverlaySwitch());
+    coreComponentIds.add(TERMINAL_OVERLAY_ID);
   }
 
   const syncComponents = (nextComponents: AnyComponentDefinition[]): ComponentSyncResult => {

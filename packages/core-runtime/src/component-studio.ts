@@ -35,6 +35,7 @@ export const RESERVED_TOOL_NAMES = new Set([
   'manage_component_catalog',
   COMPONENT_STUDIO_TOOL,
   'change_component',
+  'terminal_overlay',
   'run_component',
 ]);
 
