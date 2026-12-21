@@ -11,6 +11,7 @@ export * from './types.js';
 export * from './ui-document.js';
 export * from './action-plan-store.js';
 export * from './run-command.js';
+export * from './component-kit.js';
 export * from './session-store.js';
 export * from './component-catalog.js';
 export * from './component-loader.js';
