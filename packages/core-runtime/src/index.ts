@@ -22,7 +22,7 @@ export * from './security/secret-vault.js';
 export * from './security/network-guard.js';
 export * from './server.js';
 
-async function main() {
+export async function startAgentUiRuntimeServer(): Promise<void> {
   try {
     const { migratedFrom } = await prepareUserHome();
     if (migratedFrom) {
@@ -87,5 +87,5 @@ async function main() {
 
 // 엔트리포인트로 직접 실행된 경우에만 stdio MCP 서버 시작
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/'))) {
-  void main();
+  void startAgentUiRuntimeServer();
 }

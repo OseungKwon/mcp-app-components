@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build:ui": "vite build",
-    "build:server": "esbuild manifest.ts --bundle --platform=node --format=esm --target=node20 --packages=external --sourcemap --outfile=dist-server/manifest.js",
+    "build:server": "esbuild manifest.ts --bundle --platform=node --format=esm --target=node20 --packages=external --sourcemap --outfile=dist-server/manifest.js && node -e \"const fs=require('node:fs'); const p='dist-server/manifest.js'; fs.writeFileSync(p, fs.readFileSync(p,'utf8').replaceAll('\\\"@agent-ui/core-runtime\\\"', '\\\"../../../core-runtime/dist/index.js\\\"'));\"",
     "build": "npm run build:ui && npm run build:server",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test analyzer.test.ts"
