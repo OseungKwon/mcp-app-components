@@ -1,6 +1,6 @@
 {
   "name": "mcp-app-components",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Interactive MCP Apps UI components & runtime with hybrid Markdown terminal cards and approval gates.",
   "author": {
     "name": "OseungKwon",
