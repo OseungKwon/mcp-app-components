@@ -113,7 +113,19 @@ MCP Apps 보안 정책상 앱이 호스트 권한 팝업을 코드로 끌 수는
 - Google Workspace form elicitation 가이드: https://developers.google.com/workspace/guides/mcp-elicitation
 - Codex MCP 문서: https://developers.openai.com/codex/mcp
 
-**아직 확인할 것 (실제 호스트에서)**
-- Claude Code 대화형 터미널에서 `save_component` 승인 프롬프트가 긴 소스를 어떻게 보여 주는지
-- Antigravity App · Claude Desktop에서 universal-view 승인 바로 설치되는지, 새 도구가 재연결 없이 보이는지
+**사람이 직접 승인해 본 기록 (2026-12-21)**
 
+Claude Code 2.1.353 대화형 터미널 (tmux로 실제 화면을 띄워 확인)
+- `save_component` 승인 창이 뜨고, 메시지는 첫 3줄만 보이고 나머지는 접힙니다. 그래서 첫 3줄에 위험도 · 할 일 · 위험 이유 · 바뀌는 것을 모았습니다 (`formatApprovalHeadline`). 전체 소스는 ctrl+o로 펼쳐 볼 수 있지만, 줄바꿈이 이스케이프된 한 줄 문자열로 보입니다.
+- Accept를 누르면 파일과 설정이 써지고, 재연결 없이 에이전트가 새 도구(`release_checklist`)를 바로 호출했습니다.
+
+MCPJam Inspector 3.33.0 (MCP Apps를 지원하는 GUI 호스트)
+- `save_component`를 실행하면 universal-view 카드 안에 승인 바가 뜹니다. 위험도, 원문 명령, 사이드이펙트, 롤백, 새 컴포넌트 정보, 전체 소스가 한 화면에 보입니다.
+- 「승인 및 1회 실행」을 누르면 `manifest.ts`가 저장되고 설정에 켜짐으로 기록되며, 카드가 설치 완료 화면과 미리보기 표로 바뀝니다. 버튼은 사라져 다시 누를 수 없습니다.
+- 서버가 `tools/list_changed`를 보내자 MCPJam이 스스로 다시 붙어 도구가 10개에서 11개(`todo_board`)로 늘었습니다. 사용자가 다시 연결할 필요는 없었습니다.
+- 승인 뒤 카드는 「승인 후 1회 실행했습니다」 메시지를 호스트 대화로 보냅니다. MCPJam Playground는 이 메시지를 자기 쪽 모델(Claude Haiku)에 넘겼고, 모델은 `run_component`로 새 컴포넌트를 실행했습니다. GUI 호스트에서는 승인 결과가 에이전트에게 이어진다는 뜻이고, 대화 기록(소스 포함)이 그 호스트의 모델로 간다는 뜻이기도 합니다.
+- 브라우저 로그에 `csp-violation` 3건이 찍혔지만 화면 동작에는 영향이 없었습니다. 원인은 아직 보지 않았습니다.
+
+**아직 확인할 것**
+- Claude Desktop · Antigravity App에서 같은 승인 바로 설치되는지 (MCPJam과 같은 MCP Apps 규격이라 동작할 것으로 보지만 직접 확인은 안 함)
+- MCPJam에서 찍힌 `csp-violation`의 원인
