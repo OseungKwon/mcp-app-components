@@ -31,6 +31,7 @@ export function ApprovalBar({
   onApprove,
   onCancel,
   fullscreen = false,
+  maxHeight,
   onToggleFullscreen,
   children,
 }: {
@@ -43,17 +44,28 @@ export function ApprovalBar({
   onCancel: (planId: string) => void;
   /** 넓은 화면(fullscreen)으로 열려 있으면 자세한 내용을 처음부터 펼친다 */
   fullscreen?: boolean;
+  /** 호스트가 알려 준 인라인 높이 상한(px). 없으면 높이 제한이 없는 것으로 보고 접지 않는다 */
+  maxHeight?: number;
   /** 호스트가 넓은 화면을 지원할 때만 넘긴다. 없으면 버튼을 그리지 않는다 */
   onToggleFullscreen?: () => void;
   /** 자세히 보기 안에 넣을 추가 블록 (전체 소스 등) */
   children?: React.ReactNode;
 }) {
-  // 인라인 카드는 호스트가 높이를 제한하고 넘치면 접는다(Claude의 "더 보기").
-  // 승인에 꼭 필요한 것(위험도 · 실행 내용 · 위험 이유 · 버튼)은 위에 짧게 두고, 긴 내용은 자세히 보기로 접는다.
-  const [open, setOpen] = useState(fullscreen);
-  React.useEffect(() => {
-    if (fullscreen) setOpen(true);
-  }, [fullscreen]);
+  // 기본은 전부 펼친다. 승인 버튼을 위험 이유 바로 아래에 둬서, 호스트가 카드를 잘라도 버튼은 보이게 한다.
+  // 호스트가 높이 상한(containerDimensions.maxHeight)을 알려 주고 실제 내용이 그보다 길 때만 자세한 내용을 접는다.
+  // 특정 호스트에 맞춘 분기 없이 규격 정보만 본다.
+  const [open, setOpen] = useState(true);
+  const [folded, setFolded] = useState(false);
+  React.useLayoutEffect(() => {
+    if (fullscreen) {
+      setOpen(true);
+      return;
+    }
+    if (maxHeight && maxHeight > 0 && document.documentElement.scrollHeight > maxHeight) {
+      setOpen(false);
+      setFolded(true);
+    }
+  }, [fullscreen, maxHeight]);
   const reasons = reviewCard.risk.reasons;
   const shownReasons = open ? reasons : reasons.slice(0, 3);
   const riskColor =
@@ -142,9 +154,11 @@ export function ApprovalBar({
         }}
       >
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="button" className="ui-btn" style={{ fontSize: 12 }} onClick={() => setOpen((v) => !v)}>
-            {open ? '접기' : '자세히 보기'}
-          </button>
+          {folded && (
+            <button type="button" className="ui-btn" style={{ fontSize: 12 }} onClick={() => setOpen((v) => !v)}>
+              {open ? '접기' : '자세히 보기'}
+            </button>
+          )}
           {onToggleFullscreen && (
             <button type="button" className="ui-btn" style={{ fontSize: 12 }} onClick={onToggleFullscreen}>
               {fullscreen ? '카드로 보기' : '넓게 보기'}
@@ -172,7 +186,7 @@ export function ApprovalBar({
       </div>
 
       {open && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid var(--ui-border)', paddingTop: 10 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
           <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>사이드이펙트</span>

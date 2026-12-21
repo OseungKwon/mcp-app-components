@@ -163,6 +163,7 @@ export default function App() {
           reviewCard={pendingPlan.reviewCard}
           busy={busy}
           fullscreen={display.mode === 'fullscreen'}
+        maxHeight={display.maxHeight}
           onToggleFullscreen={display.canFullscreen ? () => void toggleFullscreen() : undefined}
           onApprove={(planId, planHash) => {
             void runAction(async () => {

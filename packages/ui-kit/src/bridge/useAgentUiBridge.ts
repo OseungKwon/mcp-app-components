@@ -39,7 +39,7 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
   const [data, setData] = useState<AgentUiEnvelope<TSummary, TUiPayload> | null>(null);
   const [mcpApp, setMcpApp] = useState<App | null>(null);
   // 호스트가 알려 주는 표시 방식. 인라인 카드는 호스트가 높이를 제한하므로 넓은 화면(fullscreen)을 지원하면 열 수 있게 한다.
-  const [display, setDisplay] = useState<{ mode: string; canFullscreen: boolean }>({ mode: 'inline', canFullscreen: false });
+  const [display, setDisplay] = useState<{ mode: string; canFullscreen: boolean; maxHeight?: number }>({ mode: 'inline', canFullscreen: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
@@ -55,11 +55,17 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
       if (!ctx) return;
       if (ctx.theme) applyDocumentTheme(ctx.theme);
       if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-      const c = ctx as { displayMode?: string; availableDisplayModes?: string[] };
-      if (c.displayMode || c.availableDisplayModes) {
+      const c = ctx as {
+        displayMode?: string;
+        availableDisplayModes?: string[];
+        containerDimensions?: { maxHeight?: number; height?: number };
+      };
+      if (c.displayMode || c.availableDisplayModes || c.containerDimensions) {
         setDisplay((prev) => ({
           mode: c.displayMode ?? prev.mode,
           canFullscreen: c.availableDisplayModes ? c.availableDisplayModes.includes('fullscreen') : prev.canFullscreen,
+          // 호스트가 높이 상한을 알려 줄 때만 값이 있다. 없으면 높이 제한이 없는 것으로 본다.
+          maxHeight: c.containerDimensions ? c.containerDimensions.maxHeight : prev.maxHeight,
         }));
       }
     };
