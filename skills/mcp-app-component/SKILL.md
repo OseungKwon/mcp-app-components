@@ -40,11 +40,13 @@ npm run add:component -- <preset-id>
 - 소스 형식: import 없이 `export default ({ z, defineComponent, runCommand }: any) => defineComponent({ id, title, description, inputSchema, prepare?, execute?, toUiDocument })`.
 - `toUiDocument(ctx)`의 인자는 ctx다. presenter는 `ctx.uiPayload`가 파싱된 입력, executor는 `execute`가 돌려준 `uiPayload`다.
 - presenter면 `sampleInput`을 함께 넘겨 설치 직후 미리보기를 보여 준다.
+- `save_component`에는 `explanation`(쉬운 말 2~3문장: 무엇을 보여 주는지, 명령 실행 · 인터넷 접속 · 파일 쓰기 · 환경 변수 읽기를 하는지)을 같이 보낸다. 승인 화면에 AI 설명으로 뜨고, 서버가 코드와 맞춰 보고 다르면 경고한다.
 - 사용자가 승인 화면(GUI 승인 바 · 터미널 Elicitation · TUI 오버레이)에서 소스를 확인하고 승인하면 저장 · 켜기 · 도구 목록 갱신이 끝난다. 거절되면 그대로 끝내고 무엇을 바꿀지 묻는다.
 - 오류가 돌아오면(문법 · import · id 불일치 · 로드 실패) 메시지대로 고쳐 다시 호출한다. 로드에 실패한 설치는 서버가 자동으로 되돌린다.
 - 고칠 때는 같은 `id`로 전체 소스를 다시 보낸다. 승인 화면에 바뀐 부분이 표시된다.
 - 새 도구가 도구 목록에 바로 보이지 않으면 `run_component`(`componentId`, `input`)로 실행한다.
 - 사용자가 끄기 · 켜기 · 지우기를 요청하면 `change_component`(`id`, `action`)를 쓴다. id는 도구 이름이 아니라 컴포넌트 id다(`release_check` → `release-check`). 지운 카드를 되살릴 때는 결과에 나온 백업 폴더의 `manifest.ts`를 읽어 `save_component`로 다시 보낸다.
+- 사용자가 터미널 덮는 화면을 켜거나 끄고 싶다고 하면 `terminal_overlay`(`action`, `commands`)를 쓴다. 결과에 `terminalCard`가 있으면 사용자는 도구 결과를 못 보니 답에 그대로 보여 준다.
 - 승인할 화면이 없는 호스트(GUI · Elicitation · TUI 오버레이 모두 없음)에서는 설치할 수 없다. 이때는 Claude Code · Claude Desktop · Antigravity App처럼 승인 화면이 있는 호스트를 안내한다.
 
 ### 3-1. 저장소 개발자용 스캐폴딩 (보조)

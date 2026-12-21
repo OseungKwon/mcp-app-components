@@ -22,7 +22,7 @@
 |---|---|---|
 | Claude Desktop · Antigravity App · VS Code (MCP Apps) | 카드 안의 승인 바 | `tools/list_changed` |
 | Claude Code (대화형 터미널) | Elicitation 승인 프롬프트 | `tools/list_changed` (재연결 불필요) |
-| `agent-ui-overlay`로 감싼 터미널 | TUI 오버레이 | 호스트에 따름 |
+| `agent-ui-overlay`로 감싼 터미널 (카드를 처음 쓸 때 서버가 켤지 묻거나 `terminal_overlay`로 켬) | TUI 오버레이 | 호스트에 따름 |
 | 위 화면이 모두 없는 호스트 (`claude -p` 등) | 없음 → 설치하지 않음 | — |
 
 도구 목록을 바로 갱신하지 않는 호스트에서는 `run_component` 도구(`componentId`, `input`)로 새 컴포넌트를 바로 실행할 수 있습니다. 각 호스트의 지원 현황과 근거는 [HOST_VERIFICATION.md](./HOST_VERIFICATION.md#4-호스트-기능-지원-현황-2026-12-21-조사)에 있습니다.

@@ -39,8 +39,10 @@ React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바
 
 1. **GUI 호스트 (`io.modelcontextprotocol/ui`)**: 호스트 테마·CSS 변수가 동기화된 MCP Apps 샌드박스 iframe
 2. **터미널 PTY 오버레이 (`AGENT_UI_OVERLAY_SOCK`)**: Braille 차트와 키보드 승인을 지원하는 24-bit TrueColor TUI
-3. **MCP Elicitation (`elicitInput`)**: 승인 대기 작업을 위한 터미널 네이티브 확인 프롬프트
-4. **유니코드 터미널 카드**: UI와 Elicitation을 모두 지원하지 않는 환경용 텍스트 카드
+3. **MCP Elicitation (`elicitInput`)**: 승인 대기 작업을 위한 터미널 네이티브 확인 프롬프트. 입력 항목 없이 Accept(승인) · Decline · 취소만 씁니다
+4. **유니코드 터미널 카드**: UI와 Elicitation을 모두 지원하지 않는 환경용 텍스트 카드. `structuredContent.terminalCard`에도 넣어, 글(content)을 모델에게 넘기지 않는 호스트에서도 보입니다
+
+터미널 덮는 화면(2번)은 터미널 CLI에서 카드를 처음 보여 줄 때 서버가 승인 창으로 켤지 묻습니다. Accept하면 셸 설정 파일(`~/.zshrc` 등)에 표시한 구역을 넣어 다음 실행부터 적용하고, "터미널 화면 꺼 줘"라고 하면 `terminal_overlay`로 그 구역만 지웁니다.
 
 ### 4. 승인 게이트 & 보안 경계
 - **1회용 `ActionPlan` (`planHash` CAS)**: `approve_action_plan`, `cancel_action_plan`은 `visibility: ["app"]`으로 등록됩니다. `planHash`는 서버 기동마다 만드는 비밀 키로 HMAC 서명되어 모델이 재계산할 수 없고, UI 확장을 지원하지 않는 호스트(visibility를 해석하지 않는 터미널 호스트)에서는 서버가 `approve_action_plan` 호출 자체를 거부합니다. 터미널에서는 TUI 오버레이 또는 Elicitation 프롬프트로만 승인합니다.
@@ -101,6 +103,8 @@ MCP 클라이언트 설정(Claude Desktop, Cursor, Antigravity 등)에 서버를
 1. "배포 전에 확인할 체크리스트를 표로 보여 주는 카드 만들어 줘"
 2. 에이전트가 `save_component`로 카드 소스를 넘기면, 승인 화면(GUI 승인 바 · 터미널 승인 프롬프트)에 전체 소스와 위험 요소가 표시됩니다.
 3. 승인하면 `~/.mcp-app-components/components/<id>/manifest.ts`에 저장되고 바로 켜집니다. 고칠 때도 "버튼 하나 더 넣어 줘"처럼 말하면 바뀐 부분을 보여 주고 다시 승인받습니다.
+
+승인 화면에는 에이전트가 쓴 쉬운 말 설명(AI 설명)과, 서버가 코드에서 직접 찾은 능력(명령 실행 · 인터넷 접속 · 파일 · 환경 변수)을 줄 번호와 함께 보여 줍니다(서버 확인). 둘이 다르면 경고를 맨 위에 띄우고 위험도를 올립니다.
 
 4. 끄거나 다시 켜거나 지울 때도 "todo-board 카드 지워 줘"처럼 말하면 됩니다. 에이전트가 `change_component`로 요청하고 똑같이 승인받습니다. 지울 때는 먼저 `~/.mcp-app-components/.backups`에 복사해 두므로 "다시 살려 줘"로 되돌릴 수 있습니다.
 
