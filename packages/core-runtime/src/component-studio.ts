@@ -10,7 +10,7 @@ import {
   resolveComponentDirs,
   resolveUserHome,
 } from './component-loader.js';
-import type { UiBlock, UiDocument } from './protocol.js';
+import type { ApprovalSummary, UiBlock, UiDocument } from './protocol.js';
 import type { AnyComponentDefinition, ComponentDefinition, RiskSummary } from './types.js';
 
 /**
@@ -52,13 +52,99 @@ export interface SourceAnalysis {
   lineCount: number;
 }
 
-const CAPABILITY_RULES: Array<{ label: string; pattern: RegExp; high: boolean }> = [
-  { label: '셸 명령 실행 (runCommand · child_process)', pattern: /\brunCommand\b|child_process|\bexecSync\b|\bspawn\(/, high: true },
-  { label: '동적 코드 실행 (eval · new Function)', pattern: /\beval\s*\(|new\s+Function\s*\(/, high: true },
-  { label: '환경 변수 읽기 (process.env)', pattern: /process\.env/, high: true },
-  { label: '네트워크 요청 (fetch · http)', pattern: /\bfetch\s*\(|node:https?\b|['"]https?['"]/, high: true },
-  { label: '파일 읽기 · 쓰기 (fs)', pattern: /node:fs\b|['"]fs['"]|['"]fs\/promises['"]/, high: false },
+type CapabilityKind = 'command' | 'eval' | 'env' | 'network' | 'fs' | 'process';
+
+const CAPABILITY_RULES: Array<{ kind: CapabilityKind; label: string; plain: string; pattern: RegExp; high: boolean; denial?: RegExp }> = [
+  {
+    kind: 'command',
+    label: '셸 명령 실행 (runCommand · child_process)',
+    plain: '내 컴퓨터에서 명령을 실행해요',
+    pattern: /\brunCommand\b|child_process|\bexecSync\b|\bspawn\(/,
+    high: true,
+    denial: /(명령|프로그램|실행)[^.!?\n]{0,24}(않|안\s|없|no\b)|(doesn'?t|does not|never|no)\b[^.!?\n]{0,24}(run|execute|command)/i,
+  },
+  {
+    kind: 'eval',
+    label: '동적 코드 실행 (eval · new Function)',
+    plain: '코드를 그 자리에서 만들어 실행해요',
+    pattern: /\beval\s*\(|new\s+Function\s*\(/,
+    high: true,
+    denial: /(실행)[^.!?\n]{0,24}(않|안\s|없)/,
+  },
+  {
+    kind: 'env',
+    label: '환경 변수 읽기 (process.env)',
+    plain: '환경 변수를 읽어요',
+    pattern: /process\.env/,
+    high: true,
+    denial: /(환경\s*변수|토큰|키|비밀)[^.!?\n]{0,24}(않|안\s|없)|(doesn'?t|does not|never|no)\b[^.!?\n]{0,24}(env|token|secret)/i,
+  },
+  {
+    kind: 'network',
+    label: '네트워크 요청 (fetch · http)',
+    plain: '인터넷에 접속해요',
+    pattern: /\bfetch\s*\(|node:https?\b|['"]https?['"]/,
+    high: true,
+    denial: /(인터넷|네트워크|외부|접속|서버에\s*요청)[^.!?\n]{0,24}(않|안\s|없)|(doesn'?t|does not|never|no)\b[^.!?\n]{0,24}(network|internet|fetch|http)/i,
+  },
+  {
+    kind: 'fs',
+    label: '파일 읽기 · 쓰기 (fs)',
+    plain: '파일을 읽거나 써요',
+    pattern: /node:fs\b|['"]fs['"]|['"]fs\/promises['"]/,
+    high: false,
+    denial: /(파일)[^.!?\n]{0,24}(않|안\s|없|바꾸지)|(doesn'?t|does not|never|no)\b[^.!?\n]{0,24}(file)/i,
+  },
+  {
+    kind: 'process',
+    label: 'process · globalThis 직접 접근',
+    plain: 'process · globalThis 에 직접 손대요 (다른 능력을 숨길 수 있는 방법이에요)',
+    pattern: /\bprocess\.(?!env\b)[A-Za-z_]|\bglobalThis\b|\bprocess\s*\[/,
+    high: true,
+  },
 ];
+
+export interface ServerFact {
+  kind: CapabilityKind;
+  plain: string;
+  lines: Array<{ no: number; text: string }>;
+}
+
+/** 소스에서 능력별로 해당 줄을 찾는다 (코드를 실행하지 않는다) */
+export function findServerFacts(source: string): ServerFact[] {
+  const srcLines = source.split('\n');
+  return CAPABILITY_RULES.filter((rule) => rule.pattern.test(source)).map((rule) => ({
+    kind: rule.kind,
+    plain: rule.plain,
+    lines: srcLines
+      .map((text, i) => ({ no: i + 1, text: text.trim() }))
+      .filter((l) => rule.pattern.test(l.text))
+      .slice(0, 5)
+      .map((l) => ({ no: l.no, text: l.text.length > 100 ? `${l.text.slice(0, 99)}…` : l.text })),
+  }));
+}
+
+/**
+ * AI 설명과 서버가 찾은 사실을 맞춰 본다. AI는 코드를 쓴 쪽이라 설명을 그대로 믿지 않는다.
+ * 서버가 찾은 능력을 설명이 "안 한다"고 말하면 mismatch. 정규식 검사라 모든 거짓을 잡지는 못한다.
+ */
+export function buildApprovalSummary(explanation: string | undefined, facts: ServerFact[]): ApprovalSummary {
+  const found = facts.map((f) => `${f.plain}${f.lines.length > 1 ? ` (${f.lines.length}곳)` : ''}`);
+  const text =
+    facts.length === 0
+      ? '명령 실행 · 인터넷 접속 · 파일 · 환경 변수 사용을 찾지 못했어요. 화면만 그리는 코드로 보여요'
+      : found.join(' · ');
+  const trimmed = explanation?.trim();
+  if (!trimmed) return { check: { status: 'unchecked', text: `${text} (AI 설명이 없어 맞춰 보지 못했어요)` } };
+  const contradicted = facts.filter((f) => CAPABILITY_RULES.find((r) => r.kind === f.kind)?.denial?.test(trimmed));
+  if (contradicted.length > 0) {
+    return {
+      explanation: trimmed,
+      check: { status: 'mismatch', text: `AI 설명과 달리 ${contradicted.map((f) => f.plain).join(' · ')} — 전체: ${text}` },
+    };
+  }
+  return { explanation: trimmed, check: { status: 'match', text } };
+}
 
 /**
  * 코드를 실행하지 않고 manifest 소스를 검사한다.
@@ -221,6 +307,13 @@ const StudioInputSchema = z.object({
     .record(z.unknown())
     .optional()
     .describe('설치 후 화면을 미리 보여 줄 예시 입력 (presenter 전용, 선택)'),
+  explanation: z
+    .string()
+    .max(600)
+    .optional()
+    .describe(
+      '승인 화면에 "AI 설명"으로 보여 줄 쉬운 말 설명 2~3문장(해요체). 무엇을 보여 주는지, 명령 실행 · 인터넷 접속 · 파일 쓰기 · 환경 변수 읽기를 하는지(안 하면 안 한다고) 적는다. 서버가 코드와 맞춰 보고 다르면 경고한다.',
+    ),
   sessionId: z.string().optional(),
 });
 
@@ -269,6 +362,7 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
       'toUiDocument의 인자는 입력값이 아니라 ctx다: presenter는 ctx.uiPayload가 파싱된 입력, executor는 ctx.uiPayload가 execute가 돌려준 uiPayload다. ctx.uiPayload가 없으면 null을 돌려준다.',
       "예: toUiDocument: (ctx) => ctx.uiPayload ? { title: '제목', status: 'info', blocks: [{ type: 'table', columns: ['항목'], rows: ctx.uiPayload.items.map((i) => [i]) }] } : null",
       '상태를 바꾸는 작업은 prepare에서 실행할 내용을 확정해 requiresApproval: true와 reviewCard를 돌려주고 execute에서 한 번 실행한다. 셸 인자는 작은따옴표로 감싼다.',
+      'explanation에는 이 코드가 하는 일을 사용자가 바로 알아듣게 쉬운 말로 적는다 (승인 화면에 AI 설명으로 뜨고 서버가 코드와 맞춰 본다).',
       '고칠 때는 같은 id로 전체 소스를 다시 보낸다. 오류가 나면 메시지를 보고 고쳐 다시 호출한다.',
     ].join(' '),
     inputSchema: StudioInputSchema,
@@ -300,12 +394,19 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
       const highRisk = analysis.capabilities.some((label) =>
         CAPABILITY_RULES.find((rule) => rule.label === label && rule.high),
       );
+      const facts = findServerFacts(input.source);
+      const summary = {
+        headline: `${previousSource !== null ? '카드 수정' : '새 카드 설치'} · ${input.id}`,
+        ...buildApprovalSummary(input.explanation, facts),
+      };
       const risk: RiskSummary = {
-        level: overridesBuiltin ? 'critical' : highRisk ? 'high' : 'medium',
+        level: overridesBuiltin ? 'critical' : highRisk || summary.check.status === 'mismatch' ? 'high' : 'medium',
         reasons: [
-          '승인하면 에이전트가 쓴 코드가 서버 권한으로 실행됨',
-          ...(overridesBuiltin ? [`같은 id의 내장 컴포넌트(${input.id})를 덮어씁니다.`] : []),
-          ...analysis.capabilities.map((label) => `사용: ${label}`),
+          ...(summary.check.status === 'mismatch' ? ['AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요'] : []),
+          ...(overridesBuiltin ? [`같은 id의 내장 컴포넌트(${input.id})를 덮어써요`] : []),
+          ...facts.map((f) => f.plain),
+          // 정적 검사는 숨긴 코드를 다 잡지 못한다: 위험이 없어 보여도 이 사실은 알린다
+          '승인하면 이 코드가 서버 권한으로 실행돼요',
           ...analysis.warnings,
         ],
       };
@@ -323,8 +424,17 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
             { key: '줄 수', value: String(analysis.lineCount) },
           ],
         },
+        ...(facts.length > 0
+          ? [
+              {
+                type: 'code' as const,
+                title: '서버가 찾은 줄',
+                content: facts.flatMap((f) => [f.plain, ...f.lines.map((l) => `  ${l.no}번째 줄  ${l.text}`)]).join('\n'),
+              },
+            ]
+          : []),
         ...(changeLines ? [{ type: 'code' as const, title: '바뀐 부분', language: 'diff', content: compactDiff(changeLines) }] : []),
-        { type: 'code', title: '전체 소스', language: 'ts', content: input.source },
+        { type: 'code', title: `전체 소스 (${analysis.lineCount}줄)`, language: 'ts', content: input.source, collapsed: true },
       ];
 
       return {
@@ -358,6 +468,7 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
           },
           risk,
           details,
+          summary,
         },
       };
     },

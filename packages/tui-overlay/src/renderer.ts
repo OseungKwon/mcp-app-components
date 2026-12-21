@@ -407,12 +407,25 @@ function buildCenterPane(state: OverlayViewState, width: number, height: number)
   if (item.pendingPlan) {
     const { planId, planHash, expiresAt, reviewCard } = item.pendingPlan;
     lines.push(
-      `${riskPill(reviewCard.risk.level)}  ${riskGauge(reviewCard.risk.level)}  ${THEME.text}${ANSI.bold}${item.title} · 사용자 명시적 승인 대기${ANSI.reset}`,
+      `${riskPill(reviewCard.risk.level)}  ${riskGauge(reviewCard.risk.level)}  ${THEME.text}${ANSI.bold}${reviewCard.summary?.headline ?? item.title} · 사용자 명시적 승인 대기${ANSI.reset}`,
     );
     lines.push(
       `${THEME.muted}planId:${ANSI.reset} ${THEME.text}${planId}${ANSI.reset}   ${THEME.muted}hash:${ANSI.reset} ${THEME.dimText}${planHash.slice(0, 18)}…${ANSI.reset}   ${THEME.muted}만료:${ANSI.reset} ${THEME.dimText}${expiresAt.slice(11, 19)}Z${ANSI.reset}`,
     );
     lines.push(`${THEME.border}${'─'.repeat(innerW)}${ANSI.reset}`);
+
+    if (reviewCard.summary) {
+      const { explanation, check } = reviewCard.summary;
+      if (check.status === 'mismatch') {
+        lines.push(`${THEME.red}${ANSI.bold}⚠️ AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요.${ANSI.reset}`);
+      }
+      lines.push(`${THEME.blue}${ANSI.bold}AI 설명${ANSI.reset} ${THEME.muted}에이전트가 쓴 글${ANSI.reset}`);
+      lines.push(`  ${THEME.text}${explanation ?? '(설명 없음)'}${ANSI.reset}`);
+      const mark = check.status === 'match' ? `${THEME.green}✓ AI 설명과 같아요${ANSI.reset}` : check.status === 'mismatch' ? `${THEME.red}✗ AI 설명과 달라요${ANSI.reset}` : '';
+      lines.push(`${THEME.blue}${ANSI.bold}서버 확인${ANSI.reset} ${mark}`);
+      lines.push(`  ${THEME.text}${check.text}${ANSI.reset}`);
+      lines.push('');
+    }
 
     lines.push(`${THEME.blue}${ANSI.bold}원문 명령${ANSI.reset}`);
     lines.push(`  ${THEME.green}$${ANSI.reset} ${THEME.text}${ANSI.bold}${reviewCard.commandPreview}${ANSI.reset}`);

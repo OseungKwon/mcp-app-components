@@ -94,12 +94,14 @@ export function ApprovalBar({
           >
             {reviewCard.risk.level}
           </span>
-          <strong>사용자 명시적 승인 대기 중</strong>
+          <strong>{reviewCard.summary?.headline ?? '사용자 명시적 승인 대기 중'}</strong>
         </div>
         <span style={{ fontSize: 11, color: 'var(--ui-muted)', whiteSpace: 'nowrap' }}>
           만료: {new Date(expiresAt).toLocaleTimeString()}
         </span>
       </div>
+
+      {reviewCard.summary && <SummaryBox summary={reviewCard.summary} />}
 
       {shownReasons.length > 0 && (
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: 'var(--ui-muted)' }}>
@@ -286,6 +288,47 @@ export function ApprovalBar({
           {children}
         </div>
       )}
+    </div>
+  );
+}
+
+/** AI 설명(에이전트가 쓴 글)과 서버 확인(코드에서 직접 찾은 사실)을 나란히 보여 준다. 접힌 상태에서도 보인다. */
+function SummaryBox({ summary }: { summary: NonNullable<ApprovalReviewCard['summary']> }) {
+  const { explanation, check } = summary;
+  const mismatch = check.status === 'mismatch';
+  const label = { fontSize: 11, color: 'var(--ui-muted)', marginBottom: 2 } as const;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {mismatch && (
+        <div
+          role="alert"
+          style={{
+            padding: '8px 10px',
+            borderRadius: 6,
+            border: '1px solid var(--ui-danger)',
+            color: 'var(--ui-danger)',
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          ⚠️ AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요.
+        </div>
+      )}
+      <div>
+        <div style={label}>AI 설명 · 에이전트가 쓴 글</div>
+        <div style={{ fontSize: 13, lineHeight: 1.5 }}>{explanation ?? '(설명 없음)'}</div>
+      </div>
+      <div>
+        <div style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
+          서버 확인
+          {check.status !== 'unchecked' && (
+            <span style={{ color: mismatch ? 'var(--ui-danger)' : 'var(--ui-accent)', fontWeight: 600 }}>
+              {mismatch ? '✗ AI 설명과 달라요' : '✓ AI 설명과 같아요'}
+            </span>
+          )}
+        </div>
+        <div style={{ fontSize: 13, lineHeight: 1.5 }}>{check.text}</div>
+      </div>
     </div>
   );
 }

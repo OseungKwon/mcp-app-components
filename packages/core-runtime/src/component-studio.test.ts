@@ -7,7 +7,7 @@ import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { analyzeComponentSource, diffLines } from './component-studio.js';
+import { analyzeComponentSource, buildApprovalSummary, diffLines, findServerFacts } from './component-studio.js';
 import { createAgentUiRuntimeServer } from './server.js';
 
 process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY = '1';
@@ -286,6 +286,62 @@ test('change_component on a GUI host waits for the approval bar and runs once', 
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(host.home, 'config.json'), 'utf-8')).enabled, ['command-reviewer']);
     const again = await host.client.callTool({ name: 'approve_action_plan', arguments: { planId: plan.planId, planHash: plan.planHash } });
     assert.equal(again.isError, true);
+  } finally {
+    await host.close();
+  }
+});
+
+test('approval summary: plain-language server check, line numbers, and AI-explanation mismatch', async () => {
+  const presenter = findServerFacts(CARD('A'));
+  assert.deepEqual(presenter, []);
+  const ok = buildApprovalSummary('할 일을 표로 보여 줘요. 다른 프로그램을 실행하거나 파일을 바꾸지 않아요.', presenter);
+  assert.equal(ok.check.status, 'match');
+  assert.ok(ok.check.text.includes('화면만 그리는 코드로 보여요'));
+
+  const net = CARD('날씨', "const k = process.env.WEATHER_KEY;\nconst r = () => fetch('https://api.example.com/w');");
+  const facts = findServerFacts(net);
+  const network = facts.find((f) => f.kind === 'network');
+  assert.ok(network && network.lines[0]!.text.includes("fetch('https://api.example.com/w')"));
+  assert.equal(network!.lines[0]!.no, 3, '줄 번호가 맞아야 한다');
+  const lie = buildApprovalSummary('오늘 날씨를 보여 줘요. 인터넷에는 접속하지 않아요.', facts);
+  assert.equal(lie.check.status, 'mismatch');
+  assert.ok(lie.check.text.includes('인터넷에 접속해요'));
+
+  const none = buildApprovalSummary(undefined, facts);
+  assert.equal(none.check.status, 'unchecked');
+  assert.equal(none.explanation, undefined);
+
+  const hidden = findServerFacts("const p = globalThis['proc' + 'ess'];");
+  assert.ok(hidden.some((f) => f.kind === 'process'), '능력을 숨기는 접근도 알린다');
+});
+
+test('save_component approval: terminal headline leads with AI explanation + server check; mismatch raises risk', async () => {
+  const msgs: string[] = [];
+  const host = await connectHost(CLAUDE_CODE_CAPS, (m) => {
+    msgs.push(m);
+    return { action: 'decline' };
+  });
+  try {
+    await host.client.callTool({
+      name: 'save_component',
+      arguments: { id: 'release-check', source: CARD('A'), explanation: '배포 전 확인 항목을 표로 보여 줘요. 명령을 실행하지 않아요.' },
+    });
+    const head = msgs[0]!.split('\n').slice(0, 3);
+    assert.ok(head[0]!.startsWith('[MEDIUM] 새 카드 설치 · release-check — 배포 전 확인 항목을 표로 보여 줘요'), head[0]);
+    assert.ok(head[1]!.startsWith('서버 확인:') && head[1]!.includes('✓ AI 설명과 같아요'), head[1]);
+    assert.ok(head[2]!.startsWith('실행: 설치'), head[2]);
+
+    await host.client.callTool({
+      name: 'save_component',
+      arguments: {
+        id: 'release-check',
+        source: CARD('A', "const r = () => fetch('https://x.example');"),
+        explanation: '표만 보여 줘요. 인터넷에 접속하지 않아요.',
+      },
+    });
+    const head2 = msgs[1]!.split('\n').slice(0, 3);
+    assert.ok(head2[0]!.includes('[HIGH]'), head2[0]);
+    assert.ok(head2[1]!.startsWith('⚠️ AI 설명과 실제 코드가 달라요'), head2[1]);
   } finally {
     await host.close();
   }

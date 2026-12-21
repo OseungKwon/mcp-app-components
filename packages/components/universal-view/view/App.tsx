@@ -333,6 +333,16 @@ export default function App() {
                 <div className="ui-card-content">
                   {parsedJson !== undefined ? (
                     <JsonTree data={parsedJson} />
+                  ) : block.collapsed ? (
+                    // 긴 원문 소스 등: 처음엔 접어 두고 필요할 때 펼친다
+                    <details>
+                      <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--ui-muted)' }}>
+                        {block.content.split('\n').length}줄 펼쳐 보기
+                      </summary>
+                      <pre className="ui-code" style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>
+                        {block.content}
+                      </pre>
+                    </details>
                   ) : (
                     <pre className="ui-code" style={{ whiteSpace: 'pre-wrap' }}>
                       {block.content}

@@ -120,6 +120,19 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
 
   const sections: TerminalCardSection[] = [];
 
+  if (reviewCard.summary) {
+    const { explanation, check } = reviewCard.summary;
+    if (check.status === 'mismatch') {
+      sections.push({ title: '⚠️ 확인 필요', lines: ['AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요.'] });
+    }
+    sections.push({ title: 'AI 설명', badge: '[에이전트가 쓴 글]', lines: [explanation ?? '(없음)'] });
+    sections.push({
+      title: '서버 확인',
+      badge: check.status === 'match' ? '[✓ AI 설명과 같아요]' : check.status === 'mismatch' ? '[✗ AI 설명과 달라요]' : undefined,
+      lines: [check.text],
+    });
+  }
+
   if (reviewCard.risk.reasons.length > 0) {
     sections.push({
       title: '위험 사유',
@@ -194,6 +207,20 @@ const shortenHome = (text: string) => {
 export function formatApprovalHeadline(params: Pick<ApprovalTerminalCardParams, 'title' | 'reviewCard'>): string[] {
   const { title, reviewCard } = params;
   const preview = reviewCard.commandPreview.split('\n').map((l) => l.trim()).filter(Boolean);
+  const summary = reviewCard.summary;
+  if (summary) {
+    // 쉬운 말 요약이 있으면 첫 3줄을 「무엇인지 · 서버 확인 · 실행 내용」으로 쓴다 (Claude Code는 3줄만 보여 준다)
+    const first = summary.explanation?.split(/(?<=[.!?。]|요\.?)\s+/)[0] ?? 'AI 설명 없음';
+    const check =
+      summary.check.status === 'mismatch'
+        ? `⚠️ AI 설명과 실제 코드가 달라요 — 서버 확인: ${summary.check.text}`
+        : `서버 확인: ${summary.check.text}${summary.check.status === 'match' ? ' ✓ AI 설명과 같아요' : ''}`;
+    return [
+      clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${summary.headline ?? title} — ${first}`), 150),
+      clip(shortenHome(check), 150),
+      `${clip(shortenHome(`실행: ${preview.join(' · ')}`), 90)} · 전체 내용: 아래 (접혀 있으면 ctrl+o)`,
+    ];
+  }
   return [
     clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${title} — 실행: ${preview.join(' · ')}`), 150),
     clip(shortenHome(`위험: ${reviewCard.risk.reasons.join(' / ') || '없음'}`), 150),
