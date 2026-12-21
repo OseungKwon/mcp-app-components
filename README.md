@@ -43,9 +43,10 @@ Every component implementing `toUiDocument` works across GUI and terminal hosts 
 4. **Unicode terminal card**: Plain text card fallback when neither UI nor Elicitation is supported.
 
 ### 4. Approval gate & security boundaries
-- **Single-use `ActionPlan` (`planHash` CAS)**: `approve_action_plan` and `cancel_action_plan` are registered with `visibility: ["app"]`, so the LLM cannot invoke them directly.
+- **Single-use `ActionPlan` (`planHash` CAS)**: `approve_action_plan` and `cancel_action_plan` are registered with `visibility: ["app"]`. `planHash` is an HMAC signed with a per-process secret, so the model cannot recompute it, and on hosts without the UI extension (terminal hosts that ignore `visibility`) the server rejects `approve_action_plan` outright. In terminals, approval happens only through the TUI overlay or an Elicitation prompt.
+- **Approvers see what will run**: secret masking exists for the model and logs, so values containing command substitution (`$( )`, backticks) are never masked; they are shown verbatim and the risk is raised to critical.
 - **`SecretVault`**: Stores credentials per session with origin binding, TTL expiration, and automatic masking before data reaches the model or UI logs.
-- **`network-guard`**: Classifies loopback, RFC1918 private ranges, and cloud metadata IPs (`ipaddr.js`) and blocks unapproved requests.
+- **`network-guard` (helper)**: Provides `safeFetch`, which classifies loopback, RFC1918 private ranges, and cloud metadata IPs (`ipaddr.js`). It is a helper for custom components that call HTTP directly; the built-in components do not use it.
 
 ## Tools & optional presets
 

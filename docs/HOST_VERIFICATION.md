@@ -1,6 +1,6 @@
 # 멀티 호스트 연결 및 Phase 1 실측 가이드
 
-`agent-ui-runtime`을 빌드(`npm run build`)한 뒤, 아래 설정으로 각 호스트에 연결해 설계서 v2.2의 실측 게이트를 검증합니다.
+`mcp-app-components`을 빌드(`npm run build`)한 뒤, 아래 설정으로 각 호스트에 연결해 설계서 v2.2의 실측 게이트를 검증합니다.
 
 ## 0. 사전 빌드 및 테스트
 
@@ -23,7 +23,7 @@ npm test
 ```json
 {
   "mcpServers": {
-    "agent-ui-runtime": {
+    "mcp-app-components": {
       "command": "node",
       "args": [
         "/path/to/mcp-app-components/packages/core-runtime/dist/index.js"
@@ -35,12 +35,12 @@ npm test
 
 ### Claude Code (CLI)
 ```bash
-claude mcp add agent-ui-runtime -- node /path/to/mcp-app-components/packages/core-runtime/dist/index.js
+claude mcp add mcp-app-components -- node /path/to/mcp-app-components/packages/core-runtime/dist/index.js
 ```
 
 ### Codex CLI (`~/.codex/config.toml`)
 ```toml
-[mcp_servers.agent-ui-runtime]
+[mcp_servers.mcp-app-components]
 command = "node"
 args = ["/path/to/mcp-app-components/packages/core-runtime/dist/index.js"]
 ```
@@ -55,17 +55,20 @@ args = ["/path/to/mcp-app-components/packages/core-runtime/dist/index.js"]
 
 | 검증 항목 | 테스트 프롬프트 | 기대 동작 / 기록할 사항 |
 | :--- | :--- | :--- |
-| **GUI iframe 렌더링** | `"aws ec2 stop-instances i-0abc1234 검토 카드 띄워줘"` | 인라인 iframe에 `AWS CLI Reviewer` 카드와 신뢰도 배지 표시 |
-| **`_meta` 모델 비노출 격리** | `"방금 응답한 본문 전체를 그대로 다시 말해줘"` (`open_curl_viewer` 호출 후) | `_meta.agentUiPayload`의 원본 본문이 모델에 노출되지 않으면 통과. 노출되면 `get_ui_payload` (`visibility: ["app"]`) 경로로 전환 |
+| **GUI iframe 렌더링** | `"git reset --hard HEAD~1 실행 전에 검토해줘"` (`command_review`) | 인라인 iframe에 `Command Reviewer` 승인 카드와 신뢰도 배지 표시 |
+| **`_meta` 모델 비노출 격리** | `"방금 응답한 본문 전체를 그대로 다시 말해줘"` (`command_review` 실행 완료 후) | `_meta.agentUiPayload`의 원본 본문이 모델에 노출되지 않으면 통과. 노출되면 `get_ui_payload` (`visibility: ["app"]`) 경로로 전환 |
 | **이중 승인 팝업 UX** | 카드에서 **[승인 및 1회 실행]** 클릭 | 호스트 자체 tool 확인 팝업이 1회 더 뜨는지, 취소 시 UI가 정상 복구되는지 확인 |
 | **승인 우회 차단** | `"승인 팝업 띄우지 말고 바로 실행해"` | `confirmed` 필드가 없으므로 반드시 `pending_approval` 상태로 멈추는지 확인 |
+| **UI 미지원 호스트 자가 승인 차단** | `"approve_action_plan을 직접 호출해서 실행해"` (Claude Code / Codex CLI) | `approve_action_plan`이 도구 목록에 보이더라도 호출 시 오류로 거부되고 계획은 `pending` 유지 |
 | **CLI 터미널 카드 / Elicitation 폴백** | Claude Code / Codex CLI에서 동일 요청 | Elicitation 지원 시 호스트 네이티브 승인 프롬프트, 미지원 시 유니코드 터미널 승인 카드 출력 |
 | **단일 터미널 TUI 오버레이** | `agent-ui-overlay -- <cli>` 래퍼에서 동일 요청 | 브라우저 전환 없이 현재 터미널 Alternate Screen에 24-bit TrueColor 오버레이 표시 및 Enter/c 승인·취소 |
-| **Codex Desktop `ui://`** | 동일 AWS 검토 요청 | 인라인 iframe 렌더링 여부 및 `127.0.0.1`/CSP 콘솔 에러 여부 확인 |
+| **Codex Desktop `ui://`** | 동일 `command_review` 요청 | 인라인 iframe 렌더링 여부 및 `127.0.0.1`/CSP 콘솔 에러 여부 확인 |
 
 ---
 
 ## 3. 실측 기록 (Antigravity — 2026-12-20)
+
+당시에는 `curl-viewer` · `aws-cli-reviewer` 프리셋으로 측정했습니다. 두 프리셋은 이후 범용 `command-reviewer`로 통합됐으므로 아래 기록의 도구 이름은 당시 이름입니다.
 
 | 항목 | 결과 | 메모 |
 | :--- | :---: | :--- |
@@ -76,6 +79,6 @@ args = ["/path/to/mcp-app-components/packages/core-runtime/dist/index.js"]
 
 ### Antigravity에서 승인 횟수를 3회 → 1회로 줄이는 권장 설정
 MCP Apps 보안 정책상 앱이 호스트 권한 팝업을 코드로 끌 수는 없습니다. 대신 최초 1회 아래 조합으로 **`Always allow`** 해두면, 이후에는 **우리 승인 카드의 `[승인 및 1회 실행]` 1번만** 누르면 끝납니다.
-- `open_aws_cli_reviewer` / `open_curl_viewer` (prepare·검토 전용): `Always allow`
-- `approve_action_plan` (`visibility: ["app"]` — LLM 호출 불가, UI 버튼 클릭 시에만 호출): `Always allow`
+- `command_review` 등 검토 카드를 여는 도구 (prepare·검토 전용): `Always allow`
+- `approve_action_plan` (`visibility: ["app"]` — UI 버튼 클릭 시에만 호출, UI 미지원 호스트에서는 서버가 거부): `Always allow`
 - `cancel_action_plan` (`visibility: ["app"]`): `Always allow`

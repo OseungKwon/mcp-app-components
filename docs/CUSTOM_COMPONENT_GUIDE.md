@@ -1,6 +1,6 @@
 # 커스텀 컴포넌트 추가 및 타 도구 연동 가이드
 
-`agent-ui-runtime`은 단일 MCP 서버 아래에 커스텀 UI 컴포넌트를 손쉽게 추가하고, 다른 MCP/CLI/스킬과 데이터를 주고받으며 체이닝할 수 있도록 설계되어 있습니다.
+`mcp-app-components`은 단일 MCP 서버 아래에 커스텀 UI 컴포넌트를 손쉽게 추가하고, 다른 MCP/CLI/스킬과 데이터를 주고받으며 체이닝할 수 있도록 설계되어 있습니다.
 
 ## 1. 1초 만에 컴포넌트 생성
 
@@ -60,3 +60,43 @@ toUiDocument: (ctx) => ({
   ],
 }),
 ```
+
+---
+
+## 5. Executor 컴포넌트 작성 시 쓰는 core 기능
+
+### 승인 카드에 추가 정보 넣기 (`reviewCard.details`)
+`prepare`가 돌려주는 `reviewCard`의 핵심 칸(`commandPreview`, `risk`, `sideEffects`, `diff`, `rollback`, `costEstimate`)은 모든 호스트에서 항상 표시됩니다. 카드마다 승인 판단에 필요한 정보가 더 있다면 `details`에 `view`와 같은 블록을 넣으세요. GUI뿐 아니라 터미널 카드 · Elicitation 프롬프트 · TUI 오버레이에도 같은 내용이 렌더링됩니다.
+
+```ts
+reviewCard: {
+  commandPreview: normalized.command,
+  risk: { level: 'high', reasons: ['운영 대상 변경'] },
+  sideEffects: { value: ['대상 서비스 재시작'], provenance: 'derived' },
+  details: [
+    { type: 'kv', title: '대상', items: [{ key: '환경', value: 'production' }, { key: '범위', value: '3개 인스턴스' }] },
+    { type: 'table', title: '영향 리소스', columns: ['ID', '상태'], rows: [['svc-a', 'running']] },
+  ],
+},
+```
+
+`details` 안의 문자열도 `commandPreview`와 같이 vault 기준으로 마스킹됩니다.
+
+### 셸 명령 실행 (`runCommand`)
+`@agent-ui/core-runtime`의 `runCommand`를 쓰면 시간 제한 · 출력 제한을 직접 구현하지 않아도 됩니다. 시간 제한에 걸리면 파이프 · 백그라운드로 생긴 하위 프로세스까지 함께 종료하고, 출력이 많으면 프로세스를 죽이지 않고 뒷부분만 잘라 냅니다. 출력 마스킹은 호출하는 쪽에서 `ctx.vault.maskText`로 처리합니다.
+
+```ts
+import { runCommand } from '@agent-ui/core-runtime';
+
+execute: async (normalized, ctx) => {
+  const res = await runCommand(normalized.command, { cwd: normalized.cwd, timeoutMs: 30_000 });
+  return {
+    summary: { exitCode: res.exitCode, timedOut: res.timedOut },
+    uiPayload: { stdout: ctx.vault.maskText(res.stdout), stderr: ctx.vault.maskText(res.stderr) },
+  };
+},
+```
+
+### 시크릿 추출 규칙 (`extractSecrets`)
+마스킹은 모델 컨텍스트와 로그를 위한 것이고, 승인자는 실행될 내용을 볼 수 있어야 합니다. `extractSecrets`가 명령 치환(`$( )`, 백틱)이 든 값을 돌려주면 core는 그 값을 마스킹하지 않고 승인 카드 위험도를 critical로 올립니다.
+

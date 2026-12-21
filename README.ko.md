@@ -43,9 +43,10 @@ React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바
 4. **유니코드 터미널 카드**: UI와 Elicitation을 모두 지원하지 않는 환경용 텍스트 카드
 
 ### 4. 승인 게이트 & 보안 경계
-- **1회용 `ActionPlan` (`planHash` CAS)**: `approve_action_plan`, `cancel_action_plan`은 `visibility: ["app"]`으로 등록되어 LLM이 직접 호출할 수 없습니다.
+- **1회용 `ActionPlan` (`planHash` CAS)**: `approve_action_plan`, `cancel_action_plan`은 `visibility: ["app"]`으로 등록됩니다. `planHash`는 서버 기동마다 만드는 비밀 키로 HMAC 서명되어 모델이 재계산할 수 없고, UI 확장을 지원하지 않는 호스트(visibility를 해석하지 않는 터미널 호스트)에서는 서버가 `approve_action_plan` 호출 자체를 거부합니다. 터미널에서는 TUI 오버레이 또는 Elicitation 프롬프트로만 승인합니다.
+- **승인자는 실행될 내용을 본다**: 시크릿 마스킹은 모델과 로그를 위한 것이므로, 명령 치환(`$( )`, 백틱)이 든 값은 마스킹하지 않고 원문을 보여 주며 위험도를 critical로 올립니다.
 - **`SecretVault`**: 세션 단위로 시크릿을 보관하며 Origin 바인딩·TTL 만료·자동 마스킹을 적용해 모델 컨텍스트와 UI 로그 노출을 막습니다.
-- **`network-guard`**: `ipaddr.js`로 루프백·사설망·클라우드 메타데이터 대역을 판별해 미승인 요청을 차단합니다.
+- **`network-guard` (헬퍼)**: `ipaddr.js`로 루프백·사설망·클라우드 메타데이터 대역을 판별하는 `safeFetch`를 제공합니다. HTTP를 직접 호출하는 커스텀 컴포넌트가 사용하는 헬퍼이며, 기본 컴포넌트에는 적용되어 있지 않습니다.
 
 ## 기본 도구 & 선택 프리셋
 
