@@ -2,7 +2,7 @@
   "mcpServers": {
     "mcp-app-components": {
       "command": "npx",
-      "args": ["-y", "mcp-app-components"]
+      "args": ["-y", "mcp-app-components@latest"]
     }
   }
 }

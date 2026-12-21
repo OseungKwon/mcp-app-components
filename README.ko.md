@@ -78,7 +78,7 @@ npm 배포 이후에는 저장소를 내려받거나 빌드하지 않고 바로 
   "mcpServers": {
     "mcp-app-components": {
       "command": "npx",
-      "args": ["-y", "mcp-app-components"]
+      "args": ["-y", "mcp-app-components@latest"]
     }
   }
 }

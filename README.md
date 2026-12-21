@@ -78,7 +78,7 @@ Once published to npm, add the server without cloning or building:
   "mcpServers": {
     "mcp-app-components": {
       "command": "npx",
-      "args": ["-y", "mcp-app-components"]
+      "args": ["-y", "mcp-app-components@latest"]
     }
   }
 }
