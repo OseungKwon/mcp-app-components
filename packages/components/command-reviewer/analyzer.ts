@@ -21,9 +21,31 @@ const SECRET_ASSIGNMENT_REGEX =
 const BEARER_REGEX = /\b(Bearer\s+)([A-Za-z0-9._~+/=-]{8,})/gi;
 const KNOWN_TOKEN_REGEX = /\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9-]{20,}|AKIA[0-9A-Z]{16})\b/g;
 
-export function maskSecretsInText(input: string): { masked: string; found: boolean } {
+/**
+ * 시크릿처럼 보이는 값이 실제로는 셸에서 실행될 코드를 품고 있는지 판별한다.
+ * 이런 값을 마스킹하면 승인자가 실행될 내용을 볼 수 없으므로 마스킹하지 않는다.
+ * - 작은따옴표 값: 셸이 해석하지 않으므로 안전
+ * - 큰따옴표 값: 명령 치환($( ), 백틱)은 따옴표 안에서도 실행된다
+ * - 따옴표 없는 값: 명령 치환과 연산자(; | & < > ( )) 모두 위험
+ */
+export function isExecutableSecretValue(rawVal: string): boolean {
+  if (rawVal.startsWith("'")) return false;
+  if (rawVal.startsWith('"')) return /\$\(|`/.test(rawVal);
+  return /\$\(|`|[;|&<>()]/.test(rawVal);
+}
+
+export function maskSecretsInText(input: string): {
+  masked: string;
+  found: boolean;
+  executableInSecret: boolean;
+} {
   let found = false;
-  let masked = input.replace(SECRET_ASSIGNMENT_REGEX, (_match, key: string, rawVal: string) => {
+  let executableInSecret = false;
+  let masked = input.replace(SECRET_ASSIGNMENT_REGEX, (match: string, key: string, rawVal: string) => {
+    if (isExecutableSecretValue(rawVal)) {
+      executableInSecret = true;
+      return match;
+    }
     found = true;
     const unquoted = rawVal.replace(/^['"]|['"]$/g, '');
     const tail = unquoted.length > 4 ? unquoted.slice(-4) : '';
@@ -38,13 +60,14 @@ export function maskSecretsInText(input: string): { masked: string; found: boole
     found = true;
     return `****${token.slice(-4)}`;
   });
-  return { masked, found };
+  return { masked, found, executableInSecret };
 }
 
 export function extractSecretsFromCommand(command: string): RedactedSecret[] {
   const secrets: RedactedSecret[] = [];
   for (const match of command.matchAll(SECRET_ASSIGNMENT_REGEX)) {
     const key = match[1];
+    if (match[2] && isExecutableSecretValue(match[2])) continue;
     const value = match[2]?.replace(/^['"]|['"]$/g, '');
     if (key && value && value.length >= 4) {
       secrets.push({ key, value });
@@ -240,7 +263,7 @@ export function inferRollbackCommand(command: string): string | null {
 export function analyzeCommand(command: string): CommandAnalysis {
   const trimmed = command.trim();
   const category = detectCategory(trimmed);
-  const { masked, found: hasSecrets } = maskSecretsInText(trimmed);
+  const { masked, found: hasSecrets, executableInSecret } = maskSecretsInText(trimmed);
   const hasShellOperators = hasShellControlOperators(trimmed);
 
   let riskLevel: CommandRiskLevel = 'low';
@@ -259,6 +282,14 @@ export function analyzeCommand(command: string): CommandAnalysis {
     riskLevel = maxRisk(riskLevel, 'medium');
     reasons.push('파이프·리다이렉션 또는 복합 셸 연산자(|, >, &&, ;, $())가 포함되어 있습니다.');
     sideEffects.push('여러 명령이 연쇄 실행되거나 파일 출력이 덮어쓰여질 수 있습니다.');
+  }
+
+  if (executableInSecret) {
+    riskLevel = 'critical';
+    reasons.push(
+      '시크릿처럼 보이는 변수 값 안에 명령 치환이나 셸 연산자가 있습니다. 승인 화면에서 실행 내용을 가리지 않도록 마스킹하지 않았습니다.',
+    );
+    sideEffects.push('변수 값 안의 명령이 함께 실행됩니다. 원문을 직접 확인하세요.');
   }
 
   if (hasSecrets) {

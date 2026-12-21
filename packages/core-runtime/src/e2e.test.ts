@@ -15,6 +15,9 @@ import type { AnyComponentDefinition } from './types.js';
 
 // 테스트가 사용자의 실제 실행 중인 터미널 오버레이 포인터 파일에 연결되지 않도록 격리
 process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY = '1';
+// 사용자의 실제 ~/.mcp-app-components 컴포넌트가 테스트에 섞이지 않도록 격리
+process.env.MCP_APP_COMPONENTS_HOME = path.join(os.tmpdir(), 'mcp-app-components-test-empty-home');
+delete process.env.MCP_APP_COMPONENTS_PATH;
 
 async function connectTestPair(clientCaps: Record<string, unknown>) {
   const components = await loadComponentsFromDisk();
@@ -105,7 +108,7 @@ test('E2E GUI host: capability negotiation, tools/resources, approval gate, and 
 
     assert.equal(structured.status, 'pending_approval');
     assert.equal(structured.riskLevel, 'high');
-    assert.ok(metaPayload?.pendingPlan?.planHash.startsWith('sha256:'));
+    assert.ok(metaPayload?.pendingPlan?.planHash.startsWith('hmac-sha256:'));
     assert.ok(metaPayload?.pendingPlan?.reviewCard.rollback?.value?.includes('rollout undo'));
 
     const { planId, planHash } = metaPayload!.pendingPlan!;
@@ -166,6 +169,38 @@ test('E2E CLI host (no UI, no elicitation): returns Unicode terminal card fallba
   }
 });
 
+test('E2E CLI host (no UI): model cannot self-approve via approve_action_plan even with the correct planHash', async () => {
+  const pair = await connectTestPair({});
+  try {
+    // UI 확장이 없는 호스트는 visibility ["app"]을 해석하지 않아 도구가 모델에 그대로 보인다
+    const toolNames = (await pair.client.listTools()).tools.map((t) => t.name);
+    assert.ok(toolNames.includes('approve_action_plan'));
+
+    const res = await pair.client.callTool({
+      name: 'command_review',
+      arguments: { command: 'echo should-not-run', dryRun: true },
+    });
+    const { planId } = res.structuredContent as { planId: string };
+    // 모델이 공개 코드로 해시를 재계산했거나 어떤 경로로든 알아낸 최악의 경우를 가정
+    const planHash = pair.runtime.planStore.get(planId)!.planHash;
+
+    const selfApprove = await pair.client.callTool({
+      name: 'approve_action_plan',
+      arguments: { planId, planHash },
+    });
+    assert.equal(selfApprove.isError, true);
+    assert.equal(pair.runtime.planStore.get(planId)?.status, 'pending');
+
+    const catalogMutation = await pair.client.callTool({
+      name: 'manage_component_catalog',
+      arguments: { action: 'disable', componentId: 'command-reviewer' },
+    });
+    assert.equal(catalogMutation.isError, true);
+  } finally {
+    await pair.close();
+  }
+});
+
 test('E2E CLI host with MCP Elicitation: accept (confirm=true) executes plan in one turn', async () => {
   const pair = await connectTestPair({
     elicitation: { form: {} },
@@ -211,13 +246,12 @@ test('E2E CLI host with MCP Elicitation: accept (confirm=true) executes plan in 
   }
 });
 
-test('E2E CLI host with MCP Elicitation: decline or confirm=false cancels plan safely', async () => {
+test('E2E CLI host with MCP Elicitation: decline cancels plan safely', async () => {
   const pair = await connectTestPair({
     elicitation: { form: {} },
   });
   pair.client.setRequestHandler(ElicitRequestSchema, async () => ({
-    action: 'accept',
-    content: { confirm: false, reason: '대상 리소스 재확인 필요' },
+    action: 'decline',
   }));
 
   try {
@@ -232,7 +266,7 @@ test('E2E CLI host with MCP Elicitation: decline or confirm=false cancels plan s
 
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
     assert.ok(text.includes('[CANCELLED] command-reviewer · 실행 취소됨'));
-    assert.ok(text.includes('대상 리소스 재확인 필요'));
+    assert.ok(text.includes('거절했습니다'));
     assert.equal((res.structuredContent as { status: string }).status, 'cancelled');
 
     const stateRes = await pair.client.callTool({
@@ -434,7 +468,7 @@ test('E2E render_ui: works across GUI host, CLI Unicode card fallback, and CLI T
   try {
     const res = await cliPair.client.callTool({ name: 'view', arguments: sampleDoc });
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('╭─ [WARN] Datadog · checkout-api APM'));
+    assert.ok(text.includes('### [WARN] ▲ Datadog · checkout-api APM'));
     assert.ok(text.includes('apm/latency_ms [ms]'));
     assert.ok(text.includes('POST /v1/checkout/confirm'));
   } finally {
@@ -534,7 +568,7 @@ test('E2E custom Presenter component: Data-In, toUiDocument fallback, and submit
       },
     });
     const text = (openRes.content as Array<{ type: string; text: string }>)[0]?.text ?? '';
-    assert.ok(text.includes('╭─ [INFO] Sprint Backlog'));
+    assert.ok(text.includes('### [INFO] ○ Sprint Backlog'));
     assert.ok(text.includes('JIRA-101'));
 
     // 2) Action-Out: UI에서 submit_ui_action 호출 → lastAction이 응답 및 세션에 기록
@@ -619,5 +653,113 @@ test('E2E hot-reload: syncComponents dynamically adds/removes tools and emits to
   } finally {
     await client.close();
     await runtime.server.close();
+  }
+});
+
+test('E2E custom executor: core never masks secret values that contain command substitution', async () => {
+  const preview = 'API_KEY=supersecret123 DEPLOY_TOKEN=$(id) ./deploy.sh';
+  const customExecutor: AnyComponentDefinition = {
+    id: 'deploy-card',
+    title: 'Deploy Card',
+    description: '커스텀 배포 승인 카드',
+    inputSchema: z.object({ target: z.string(), sessionId: z.string().optional() }),
+    uiEntryPath: '/nonexistent/view.html',
+    extractSecrets: () => [
+      { key: 'API_KEY', value: 'supersecret123' },
+      { key: 'DEPLOY_TOKEN', value: '$(id)' },
+    ],
+    prepare: async (input) => ({
+      normalized: input,
+      requiresApproval: true,
+      reviewCard: {
+        commandPreview: preview,
+        sideEffects: { value: ['배포'], provenance: 'estimated' },
+        risk: { level: 'medium', reasons: ['배포 명령'] },
+        details: [{ type: 'kv', title: '환경 변수', items: [{ key: 'API_KEY', value: 'supersecret123' }] }],
+      },
+    }),
+    execute: async () => ({ summary: { ok: true }, uiPayload: {} }),
+  };
+
+  const runtime = createAgentUiRuntimeServer([customExecutor]);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client(
+    { name: 'test-gui', version: '1.0.0' },
+    { capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [RESOURCE_MIME_TYPE] } } } as never },
+  );
+  await Promise.all([runtime.server.connect(serverTransport), client.connect(clientTransport)]);
+
+  try {
+    const res = await client.callTool({ name: 'deploy_card', arguments: { target: 'prod' } });
+    const card = (res._meta as {
+      agentUiPayload: { pendingPlan: { reviewCard: { commandPreview: string; risk: { level: string } } } };
+    }).agentUiPayload.pendingPlan.reviewCard;
+
+    assert.ok(card.commandPreview.includes('DEPLOY_TOKEN=$(id)'), card.commandPreview);
+    assert.ok(!card.commandPreview.includes('supersecret123'), card.commandPreview);
+    assert.equal(card.risk.level, 'critical');
+    // details 블록 안의 시크릿도 vault 기준으로 마스킹
+    const details = (res._meta as {
+      agentUiPayload: { pendingPlan: { reviewCard: { details: unknown[] } } };
+    }).agentUiPayload.pendingPlan.reviewCard.details;
+    assert.ok(!JSON.stringify(details).includes('supersecret123'), JSON.stringify(details));
+  } finally {
+    await client.close();
+    await runtime.server.close();
+  }
+});
+
+test('E2E Settings: enable/disable is refused (not silently reverted) when MCP_APP_COMPONENTS pins the list', async () => {
+  const pair = await connectTestPair({
+    extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [RESOURCE_MIME_TYPE] } },
+  });
+  const prev = process.env.MCP_APP_COMPONENTS;
+  process.env.MCP_APP_COMPONENTS = 'command-reviewer';
+  try {
+    const res = await pair.client.callTool({
+      name: 'manage_component_catalog',
+      arguments: { action: 'disable', componentId: 'command-reviewer' },
+    });
+    assert.equal(res.isError, true);
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('MCP_APP_COMPONENTS'), text);
+  } finally {
+    if (prev === undefined) delete process.env.MCP_APP_COMPONENTS;
+    else process.env.MCP_APP_COMPONENTS = prev;
+    await pair.close();
+  }
+});
+
+test('terminal hosts get the drawn card in structuredContent.terminalCard too; GUI hosts do not', async () => {
+  for (const [label, caps, expectCard] of [
+    ['cli', { elicitation: { form: {} } }, true],
+    ['gui', { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }, false],
+  ] as const) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-card-home-'));
+    const prevHome = process.env.MCP_APP_COMPONENTS_HOME;
+    process.env.MCP_APP_COMPONENTS_HOME = home;
+    const runtime = createAgentUiRuntimeServer([]);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'some-cli', version: '1' }, { capabilities: caps as never });
+    await Promise.all([runtime.server.connect(st), client.connect(ct)]);
+    try {
+      const out = (await client.callTool({
+        name: 'view',
+        arguments: { title: '표', blocks: [{ type: 'table', columns: ['항목'], rows: [['가']] }] },
+      })) as {
+        structuredContent?: { terminalCard?: string };
+      };
+      if (expectCard) {
+        assert.ok(out.structuredContent?.terminalCard?.includes('### [INFO] ○ 표'), `${label}: ${JSON.stringify(out.structuredContent)}`);
+      } else {
+        assert.equal(out.structuredContent?.terminalCard, undefined, label);
+      }
+    } finally {
+      await client.close();
+      await runtime.server.close();
+      fs.rmSync(home, { recursive: true, force: true });
+      if (prevHome === undefined) delete process.env.MCP_APP_COMPONENTS_HOME;
+      else process.env.MCP_APP_COMPONENTS_HOME = prevHome;
+    }
   }
 });

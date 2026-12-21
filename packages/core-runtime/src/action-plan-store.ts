@@ -27,6 +27,9 @@ const DEFAULT_MAX_PLANS = 100;
  */
 export class ActionPlanStore {
   private readonly plans = new Map<string, StoredActionPlan>();
+  // 프로세스마다 새로 만드는 서명 키. 모델은 이 값을 알 수 없으므로
+  // normalized를 알아도 planHash를 재계산할 수 없다.
+  private readonly signingKey = crypto.randomBytes(32);
 
   constructor(
     private readonly ttlMs: number = DEFAULT_PLAN_TTL_MS,
@@ -47,7 +50,7 @@ export class ActionPlanStore {
     }
 
     const planId = `plan_${crypto.randomBytes(12).toString('hex')}`;
-    const planHash = computePlanHash(params.componentId, params.normalized);
+    const planHash = computePlanHash(params.componentId, params.normalized, this.signingKey);
     const createdAt = this.now();
     // 얕은 불변 복사본 생성으로 이후 변조 방지
     const frozenNormalized = structuredClone(params.normalized);
@@ -126,8 +129,15 @@ export class ActionPlanStore {
   }
 }
 
-export function computePlanHash(componentId: string, normalized: unknown): string {
+/**
+ * 실행 payload를 고정하는 해시. signingKey를 주면 HMAC-SHA256으로 서명해
+ * 키를 모르는 쪽(모델)이 해시를 재계산하지 못하게 한다.
+ */
+export function computePlanHash(componentId: string, normalized: unknown, signingKey?: Buffer): string {
   const canonical = stableStringify({ componentId, normalized });
+  if (signingKey) {
+    return `hmac-sha256:${crypto.createHmac('sha256', signingKey).update(canonical).digest('hex')}`;
+  }
   return `sha256:${crypto.createHash('sha256').update(canonical).digest('hex')}`;
 }
 

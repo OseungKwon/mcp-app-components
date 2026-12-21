@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   registerAppResource,
-  registerAppTool,
+  registerAppTool as registerAppToolBase,
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server';
 import { McpServer, type RegisteredResource, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -21,10 +21,12 @@ import {
   inspectComponentCatalog,
   mutateComponentCatalog,
 } from './component-catalog.js';
-import { loadComponentsFromDisk } from './component-loader.js';
+import { detectEnabledOverride, loadComponentsFromDisk, resolveEnabledComponents } from './component-loader.js';
+import { COMPONENT_STUDIO_ID, createComponentStudio } from './component-studio.js';
+import { COMPONENT_SWITCH_ID, createComponentSwitch } from './component-switch.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
-import type { AnyComponentDefinition, HostCapabilities } from './types.js';
+import type { AnyComponentDefinition, FormatTextContext, HostCapabilities } from './types.js';
 import { parseUiDocument, UiDocumentInputSchema } from './ui-document.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -56,6 +58,22 @@ async function readUiBundleOrFallback(filePath: string, title: string): Promise<
 }
 
 const UI_EXTENSION_ID = 'io.modelcontextprotocol/ui';
+
+function containsCommandSubstitution(value: string): boolean {
+  return /\$\(|`/.test(value);
+}
+
+/** 중첩 객체 · 배열 안의 모든 문자열에 fn을 적용한 사본을 만든다 (승인 카드 details 마스킹용). */
+function mapStringsDeep<T>(value: T, fn: (text: string) => string): T {
+  if (typeof value === 'string') return fn(value) as T;
+  if (Array.isArray(value)) return value.map((v) => mapStringsDeep(v, fn)) as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, mapStringsDeep(v, fn)]),
+    ) as T;
+  }
+  return value;
+}
 
 export function detectHostCapabilities(server: McpServer): HostCapabilities {
   const clientCaps = server.server.getClientCapabilities() as
@@ -108,17 +126,50 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         'mcp-app-components MCP server provides interactive UI tools:',
         '- view: Render charts, tables, cards, code, diffs, and forms in the side panel or terminal.',
         '- settings: Browse, preview, enable/disable, edit, or delete UI components.',
+        '- save_component: Create or edit a custom card/viewer/approval card in the conversation (the user approves the source). Use this instead of telling the user to run npm commands.',
+        '- run_component: Run any enabled component by id when its own tool is not in your tool list yet.',
+        '- change_component: Enable, disable, or delete a component when the user asks in the conversation (the user approves; deletes are backed up).',
         ...componentInstructions,
         '- ui_state: Fetch the latest masked UI session snapshot.',
+        'In terminal hosts a result may carry `terminalCard`: the card formatted as Markdown. The user cannot see tool results, so show it in your reply verbatim as Markdown (do not wrap the whole card in a single code block).',
       ].join('\n'),
     },
   );
+
+  /**
+   * 화면 없는 호스트에서는 글(content)로 그린 카드를 structuredContent.terminalCard에도 넣는다.
+   * structuredContent가 있으면 글을 모델에게 넘기지 않는 호스트(Claude Code)가 있어, 그대로 두면 카드가 아무 데도 보이지 않는다.
+   */
+  const withTerminalCard = <T>(result: T): T => {
+    const r = result as { content?: Array<{ type: string; text?: string }>; structuredContent?: Record<string, unknown> } | undefined;
+    if (!r?.structuredContent || r.structuredContent.terminalCard !== undefined) return result;
+    if (detectHostCapabilities(server).supportsUi) return result;
+    const text = (r.content ?? []).filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('\n\n');
+    if (text) r.structuredContent.terminalCard = text;
+    return result;
+  };
+  const registerAppTool = ((srv: McpServer, name: string, config: unknown, handler: (...args: unknown[]) => unknown) =>
+    registerAppToolBase(srv, name, config as never, (async (...args: unknown[]) => withTerminalCard(await handler(...args))) as never)) as unknown as typeof registerAppToolBase;
 
   const planStore = new ActionPlanStore();
   const sessionStore = new SessionStore();
   const vault = new SecretVault();
   const componentMap = new Map<string, AnyComponentDefinition>();
   const registeredHandles = new Map<string, { tool: RegisteredTool; resource: RegisteredResource }>();
+
+  // 전용 UI 번들이 없는 컴포넌트는 universal-view가 그리므로, toUiDocument 결과를 uiPayload.document에 실어 보낸다
+  const attachUniversalDocument = (
+    component: AnyComponentDefinition,
+    ctx: FormatTextContext<unknown, unknown>,
+    payload: unknown,
+  ): unknown => {
+    if (component.uiEntryPath || !component.toUiDocument) return payload;
+    const document = component.toUiDocument(ctx);
+    if (!document) return payload;
+    const base =
+      payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+    return { ...base, document };
+  };
 
   const runComponentTool = async (
     component: AnyComponentDefinition,
@@ -176,8 +227,15 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       : { normalized: parsedInput, requiresApproval: false };
 
     // 컴포넌트별 시크릿 추출 훅 실행
+    // 명령 치환이 든 값을 vault에 넣으면 승인 화면의 commandPreview에서 실행될 코드가 가려진다.
+    // 어떤 커스텀 컴포넌트든 승인자가 실행 내용을 볼 수 있도록 core에서 한 번 더 걸러 낸다.
+    let skippedExecutableSecrets = 0;
     if (component.extractSecrets) {
       for (const secret of component.extractSecrets(prepared.normalized)) {
+        if (containsCommandSubstitution(secret.value)) {
+          skippedExecutableSecrets += 1;
+          continue;
+        }
         vaultHandle.store(secret);
       }
     }
@@ -189,6 +247,20 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       const maskedCard = {
         ...prepared.reviewCard,
         commandPreview: vaultHandle.maskText(prepared.reviewCard.commandPreview),
+        ...(prepared.reviewCard.details
+          ? { details: mapStringsDeep(prepared.reviewCard.details, (t) => vaultHandle.maskText(t)) }
+          : {}),
+        ...(skippedExecutableSecrets > 0
+          ? {
+              risk: {
+                level: 'critical' as const,
+                reasons: [
+                  ...prepared.reviewCard.risk.reasons,
+                  '시크릿으로 추출된 값 안에 명령 치환($( ) 또는 백틱)이 있어 마스킹하지 않았습니다. 원문을 직접 확인하세요.',
+                ],
+              },
+            }
+          : {}),
       };
       const plan = planStore.create({
         componentId: component.id,
@@ -234,6 +306,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         capabilities,
         resourceUri,
         pendingPlan,
+        uiPayload: attachUniversalDocument(component, { sessionId, pendingPlan }, undefined),
       });
     }
 
@@ -246,9 +319,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           },
           uiPayload: prepared.normalized,
         };
-    const redactedPayload = component.redactOutput
-      ? component.redactOutput(result.uiPayload, vaultHandle)
-      : result.uiPayload;
+    const redactedPayload = attachUniversalDocument(
+      component,
+      { sessionId, summary: result.summary, uiPayload: result.uiPayload },
+      component.redactOutput ? component.redactOutput(result.uiPayload, vaultHandle) : result.uiPayload,
+    );
 
     sessionStore.save({
       componentId: component.id,
@@ -320,9 +395,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           },
           uiPayload: plan.normalized,
         };
-    const redactedPayload = component.redactOutput
-      ? component.redactOutput(result.uiPayload, vaultHandle)
-      : result.uiPayload;
+    const redactedPayload = attachUniversalDocument(
+      component,
+      { sessionId: plan.sessionId, summary: result.summary, uiPayload: result.uiPayload },
+      component.redactOutput ? component.redactOutput(result.uiPayload, vaultHandle) : result.uiPayload,
+    );
 
     sessionStore.save({
       componentId: component.id,
@@ -415,7 +492,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       { mimeType: RESOURCE_MIME_TYPE },
       async () => {
         const current = componentMap.get(component.id) ?? component;
-        const html = await readUiBundleOrFallback(current.uiEntryPath, current.title);
+        const html = await readUiBundleOrFallback(current.uiEntryPath ?? UNIVERSAL_UI_ENTRY_PATH, current.title);
         return {
           contents: [
             {
@@ -483,6 +560,24 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     registerComponent(component);
   }
 
+  // 디스크 기준으로 컴포넌트를 다시 불러와 도구 목록에 반영 (핫 리로드 · Settings · save_component가 같은 규칙을 쓴다)
+  const reloadFromDisk = async () => {
+    const nextComponents = await loadComponentsFromDisk({
+      cacheBust: true,
+      enabledIds: await resolveEnabledComponents(),
+    });
+    syncComponents(nextComponents);
+  };
+
+  // 대화 안에서 컴포넌트를 만드는 내장 컴포넌트. 디스크 목록과 무관하게 항상 등록된다.
+  const coreComponentIds = new Set<string>();
+  if (process.env.MCP_APP_COMPONENTS_DISABLE_STUDIO !== '1') {
+    registerComponent(createComponentStudio({ reload: reloadFromDisk }));
+    coreComponentIds.add(COMPONENT_STUDIO_ID);
+    registerComponent(createComponentSwitch({ reload: reloadFromDisk }));
+    coreComponentIds.add(COMPONENT_SWITCH_ID);
+  }
+
   const syncComponents = (nextComponents: AnyComponentDefinition[]): ComponentSyncResult => {
     const added: string[] = [];
     const updated: string[] = [];
@@ -490,7 +585,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     const nextIds = new Set(nextComponents.map((c) => c.id));
 
     for (const [id, handle] of Array.from(registeredHandles.entries())) {
-      if (!nextIds.has(id)) {
+      if (!nextIds.has(id) && !coreComponentIds.has(id)) {
         handle.tool.remove();
         handle.resource.remove();
         registeredHandles.delete(id);
@@ -500,6 +595,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     }
 
     for (const comp of nextComponents) {
+      if (coreComponentIds.has(comp.id)) continue;
       const existed = registeredHandles.has(comp.id);
       registerComponent(comp);
       if (existed) updated.push(comp.id);
@@ -512,6 +608,18 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     }
 
     return { added, updated, removed };
+  };
+
+  // visibility ["app"]은 MCP Apps를 지원하는 호스트만 해석한다.
+  // UI 확장이 없는 호스트는 이 필드를 무시하고 도구를 모델에 그대로 노출하므로,
+  // 상태를 바꾸는 UI 전용 도구는 서버에서도 호출 주체를 한 번 더 확인한다.
+  // (터미널 오버레이 · Elicitation 승인은 이 도구를 거치지 않고 executeApprovedPlan을 직접 호출한다)
+  const assertCalledFromAppHost = (toolName: string) => {
+    if (!detectHostCapabilities(server).supportsUi) {
+      throw new Error(
+        `${toolName}은(는) MCP Apps UI에서만 호출할 수 있습니다. 이 호스트는 UI 확장을 지원하지 않아 모델의 직접 호출을 차단했습니다. 터미널에서는 TUI 오버레이 또는 Elicitation 승인 프롬프트를 사용하세요.`,
+      );
+    }
   };
 
   // 2) 공통 승인 도구 (UI 전용: visibility ["app"] — LLM 직접 승인 원천 차단)
@@ -531,7 +639,10 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         },
       },
     },
-    async ({ planId, planHash }) => await executeApprovedPlan(planId, planHash),
+    async ({ planId, planHash }) => {
+      assertCalledFromAppHost('approve_action_plan');
+      return await executeApprovedPlan(planId, planHash);
+    },
   );
 
   // 3) 공통 취소 도구 (UI 전용)
@@ -636,9 +747,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           },
         );
         nextSummary = res.summary;
-        nextUiPayload = component.redactOutput
-          ? component.redactOutput(res.uiPayload, vaultHandle)
-          : res.uiPayload;
+        nextUiPayload = attachUniversalDocument(
+          component,
+          { sessionId, summary: res.summary, uiPayload: res.uiPayload },
+          component.redactOutput ? component.redactOutput(res.uiPayload, vaultHandle) : res.uiPayload,
+        );
       }
 
       sessionStore.save({
@@ -930,6 +1043,10 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           ? rawSessionId
           : `sess_${crypto.randomBytes(8).toString('hex')}`;
 
+      if (action !== 'refresh') {
+        assertCalledFromAppHost('manage_component_catalog');
+      }
+
       if (action === 'refresh') {
         return await buildManagerResponse(sessionId, componentId, '컴포넌트 목록을 새로고침했습니다.');
       }
@@ -938,12 +1055,16 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         throw new Error('componentId가 필요합니다.');
       }
 
+      const override = action === 'delete' ? null : detectEnabledOverride();
+      if (override) {
+        throw new Error(
+          `서버가 ${override === 'cli' ? '실행 인자(--with / --all)' : 'MCP_APP_COMPONENTS 환경 변수'}로 컴포넌트 목록을 고정하고 있어 Settings에서 켜고 끌 수 없습니다. MCP 설정에서 이 값을 지우면 mcp-app-components.json 기준으로 관리됩니다.`,
+        );
+      }
+
       const mutated = await mutateComponentCatalog({ action, componentId });
-      const nextComponents = await loadComponentsFromDisk({
-        cacheBust: true,
-        enabledIds: mutated.enabled,
-      });
-      syncComponents(nextComponents);
+      // 핫 리로드와 같은 규칙으로 활성 목록을 다시 계산해 두 경로의 결과가 어긋나지 않게 한다
+      await reloadFromDisk();
 
       const nextSelected = action === 'delete' ? undefined : componentId;
       return await buildManagerResponse(sessionId, nextSelected, mutated.message);
@@ -999,6 +1120,27 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       return {
         content: [{ type: 'text' as const, text: JSON.stringify(latest, null, 2) }],
       };
+    },
+  );
+
+  // tools/list_changed를 반영하지 않는 호스트에서도 방금 만든 컴포넌트를 바로 쓸 수 있게 하는 우회 도구.
+  // 승인 게이트는 각 컴포넌트 도구를 직접 부를 때와 똑같이 적용된다.
+  server.tool(
+    'run_component',
+    '켜져 있는 컴포넌트를 id로 실행합니다. 방금 만든 컴포넌트의 도구가 아직 도구 목록에 없을 때 사용하세요.',
+    {
+      componentId: z.string().describe('컴포넌트 id (예: release-check)'),
+      input: z.record(z.unknown()).optional().describe('그 컴포넌트의 입력값'),
+    },
+    async ({ componentId, input }) => {
+      const component = componentMap.get(componentId);
+      if (!component || !registeredHandles.has(componentId)) {
+        const available = Array.from(registeredHandles.keys()).join(', ') || '(없음)';
+        throw new Error(`켜져 있지 않은 컴포넌트입니다: ${componentId}. 켜진 컴포넌트: ${available}`);
+      }
+      const args = input ?? {};
+      const innerArgs = component.inputSchema instanceof z.ZodObject ? args : ((args.payload ?? args) as Record<string, unknown>);
+      return withTerminalCard(await runComponentTool(component, innerArgs));
     },
   );
 

@@ -81,7 +81,7 @@ test('formatApprovalTerminalCard includes provenance badges, diff, rollback, and
       risk: { level: 'high', reasons: ['주의'] },
     },
   });
-  assert.ok(prompt.includes('confirm=true'));
+  assert.ok(prompt.includes('Accept를 누르면 위 작업을 1회 실행합니다'));
 });
 
 test('renderUiDocumentCard formats chart sparklines, kv masking, table, code, diff, and callout', () => {
@@ -135,16 +135,18 @@ test('renderUiDocumentCard formats chart sparklines, kv masking, table, code, di
     'sess_dd_01',
   );
 
-  assert.ok(card.includes('╭─ [WARN] Datadog · checkout-api APM'));
+  assert.ok(card.includes('### [WARN] ▲ Datadog · checkout-api APM'));
   assert.ok(card.includes('apm/latency_ms [ms]'));
   assert.ok(card.includes('last=340 ms'));
-  assert.ok(card.includes('API Key: ••••••••'));
+  assert.ok(/[\u2800-\u28ff]/.test(card), 'chart should render Braille characters');
+  assert.ok(card.includes('| API Key | •••••••• |'));
   assert.equal(card.includes('secret-val'), false);
   assert.ok(card.includes('Endpoints [1 rows]'));
   assert.ok(card.includes('/checkout'));
   assert.ok(card.includes('ERROR pool exhausted'));
   assert.ok(card.includes('+ max_pool: 50'));
   assert.ok(card.includes('권장 조치 [WARN]'));
+  assert.equal(/[🟢🔴🟡]/.test(card), false, 'must not include color emojis');
 });
 
 test('parseUiDocument infers block types automatically when type is omitted', () => {
@@ -179,4 +181,48 @@ test('parseUiDocument infers block types automatically when type is omitted', ()
   assert.ok(card.includes('[Pod 재시작] (actionId: restart_pod)'));
   assert.ok(card.includes('Scale Form [form]'));
   assert.ok(card.includes('Replicas* (replicas: select) [2 | 4 | 6]'));
+});
+
+test('formatApprovalTerminalCard renders custom reviewCard.details blocks for terminal and elicitation parity', () => {
+  const params = {
+    title: 'AWS SG Approval',
+    planId: 'plan_details',
+    planHash: 'hmac-sha256:0123456789abcdef',
+    expiresAt: '2026-12-21T10:00:00.000Z',
+    reviewCard: {
+      commandPreview: 'aws ec2 authorize-security-group-ingress --group-id sg-1 --port 443',
+      sideEffects: { value: ['인바운드 443 허용'], provenance: 'derived' as const },
+      risk: { level: 'high' as const, reasons: ['보안그룹 변경'] },
+      details: [
+        { type: 'kv' as const, title: '대상', items: [{ key: '계정', value: 'prod-123' }, { key: '리전', value: 'ap-northeast-2' }] },
+        { type: 'table' as const, title: '영향 리소스', columns: ['ID', '이름'], rows: [['sg-1', 'web-alb']] },
+      ],
+    },
+  };
+  for (const text of [formatApprovalTerminalCard(params), formatElicitationPrompt(params)]) {
+    assert.ok(text.includes('계정: prod-123'), text);
+    assert.ok(text.includes('리전: ap-northeast-2'));
+    assert.ok(text.includes('영향 리소스'));
+    assert.ok(text.includes('web-alb'));
+  }
+});
+
+test('elicitation prompt puts what runs, why it is risky and what changes in the first 3 lines (Claude Code shows only 3)', async () => {
+  const { formatElicitationPrompt } = await import('./adapters/terminal-card.js');
+  const text = formatElicitationPrompt({
+    title: 'Deploy Card',
+    planId: 'plan_1',
+    planHash: 'hmac-sha256:abc',
+    expiresAt: '2026-12-21T00:00:00.000Z',
+    reviewCard: {
+      commandPreview: 'helm upgrade api ./chart\n--namespace prod',
+      sideEffects: { value: ['api 재배포'], provenance: 'derived' },
+      risk: { level: 'high', reasons: ['운영 환경'] },
+    },
+  });
+  const firstFour = text.split('\n').slice(0, 3).join('\n');
+  assert.ok(firstFour.includes('[HIGH] Deploy Card — 실행: helm upgrade api ./chart · --namespace prod'));
+  assert.ok(firstFour.includes('위험: 운영 환경'));
+  assert.ok(firstFour.includes('변경: api 재배포'));
+  assert.ok(text.includes('계획 ID'), '전체 카드는 그 아래에 그대로 있다');
 });

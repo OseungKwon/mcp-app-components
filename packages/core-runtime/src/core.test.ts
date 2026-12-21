@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { test } from 'node:test';
-import { ActionPlanStore } from './action-plan-store.js';
+import { ActionPlanStore, computePlanHash } from './action-plan-store.js';
+import { detectEnabledOverride } from './component-loader.js';
 import { classifyIpAddress, safeFetch, validateUrlProtocol } from './security/network-guard.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
@@ -55,6 +56,13 @@ test('ActionPlanStore enforces CAS single execution and planHash verification', 
   // 해시 불일치 차단
   assert.throws(
     () => store.consumeForExecution(plan.planId, 'sha256:tampered'),
+    /해시/,
+  );
+
+  // 서명 키 없이 공개 코드로 재계산한 해시도 차단 (모델이 해시를 만들어 내는 경우)
+  assert.ok(plan.planHash.startsWith('hmac-sha256:'));
+  assert.throws(
+    () => store.consumeForExecution(plan.planId, computePlanHash(plan.componentId, plan.normalized)),
     /해시/,
   );
 
@@ -216,4 +224,13 @@ test('inspectComponentCatalog returns previews and mutateComponentCatalog protec
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('detectEnabledOverride reports when CLI args or env pin the enabled component list', () => {
+  assert.equal(detectEnabledOverride(['--with', 'command-reviewer'], {}), 'cli');
+  assert.equal(detectEnabledOverride(['--with=command-reviewer'], {}), 'cli');
+  assert.equal(detectEnabledOverride(['--all'], {}), 'cli');
+  assert.equal(detectEnabledOverride([], { MCP_APP_COMPONENTS: 'command-reviewer' }), 'env');
+  assert.equal(detectEnabledOverride([], { MCP_APP_COMPONENTS: '  ' }), null);
+  assert.equal(detectEnabledOverride([], {}), null);
 });

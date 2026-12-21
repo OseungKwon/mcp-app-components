@@ -38,6 +38,8 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
   const [mode, setMode] = useState<TransportMode>('standalone');
   const [data, setData] = useState<AgentUiEnvelope<TSummary, TUiPayload> | null>(null);
   const [mcpApp, setMcpApp] = useState<App | null>(null);
+  // 호스트가 알려 주는 표시 방식. 인라인 카드는 호스트가 높이를 제한하므로 넓은 화면(fullscreen)을 지원하면 열 수 있게 한다.
+  const [display, setDisplay] = useState<{ mode: string; canFullscreen: boolean; maxHeight?: number }>({ mode: 'inline', canFullscreen: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
@@ -53,6 +55,19 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
       if (!ctx) return;
       if (ctx.theme) applyDocumentTheme(ctx.theme);
       if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+      const c = ctx as {
+        displayMode?: string;
+        availableDisplayModes?: string[];
+        containerDimensions?: { maxHeight?: number; height?: number };
+      };
+      if (c.displayMode || c.availableDisplayModes || c.containerDimensions) {
+        setDisplay((prev) => ({
+          mode: c.displayMode ?? prev.mode,
+          canFullscreen: c.availableDisplayModes ? c.availableDisplayModes.includes('fullscreen') : prev.canFullscreen,
+          // 호스트가 높이 상한을 알려 줄 때만 값이 있다. 없으면 높이 제한이 없는 것으로 본다.
+          maxHeight: c.containerDimensions ? c.containerDimensions.maxHeight : prev.maxHeight,
+        }));
+      }
     };
 
     app.ontoolresult = (result) => {
@@ -184,7 +199,8 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
           const res = await mcpApp.callServerTool({
             name: 'submit_ui_action',
             arguments: {
-              componentId,
+              // universal-view처럼 여러 컴포넌트가 공유하는 UI는 실제 컴포넌트 id로 액션을 보낸다
+              componentId: data?.componentId || componentId,
               sessionId: data?.sessionId || `sess_${Date.now()}`,
               actionId,
               payload,
@@ -212,21 +228,17 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
         }
       },
       async sendMessage(text) {
+        // ui/message를 받은 호스트는 바로 보내거나(Antigravity), 허용을 묻거나, 입력창에 넣어 사용자에게 맡긴다(Claude Desktop).
+        // 앱은 어느 쪽인지 알 수 없으므로(오류 없는 응답도 모델이 읽었다는 뜻이 아님) 모든 호스트에서 사실인 문구 하나만 쓴다.
+        // 허용을 묻는 동안 카드를 붙잡지 않도록 기다리지 않는다.
         if (mode === 'mcp-apps' && mcpApp) {
           const hostCaps = mcpApp.getHostCapabilities();
           if (hostCaps?.message) {
-            try {
-              const res = await mcpApp.sendMessage({
-                role: 'user',
-                content: [{ type: 'text', text }],
-              });
-              if (!res.isError) {
-                setSyncedMessage('에이전트에 결과 전송됨');
-                return true;
-              }
-            } catch {
-              // 호스트가 메시지 전송을 거부하거나 미지원 시 컨텍스트 동기화로 폴백
-            }
+            mcpApp
+              .sendMessage({ role: 'user', content: [{ type: 'text', text }] })
+              .then((res) => setSyncedMessage(res.isError ? '결과를 대화에 넘기지 못함' : '결과를 대화에 넘김'))
+              .catch(() => setSyncedMessage('결과를 대화에 넘기지 못함'));
+            return true;
           }
         }
         return false;
@@ -255,8 +267,21 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
     await runAction(() => client.submitAction(actionId, payload, note), syncText);
   };
 
+  // 클릭 핸들러 안에서 불러야 한다 (호스트는 사용자 입력 없이 온 요청을 거절할 수 있음)
+  const toggleFullscreen = async () => {
+    if (mode !== 'mcp-apps' || !mcpApp) return;
+    try {
+      const res = await mcpApp.requestDisplayMode({ mode: display.mode === 'fullscreen' ? 'inline' : 'fullscreen' });
+      setDisplay((prev) => ({ ...prev, mode: res.mode }));
+    } catch {
+      // 지원하지 않거나 거절하면 지금 표시 방식을 유지한다
+    }
+  };
+
   return {
     mode,
+    display,
+    toggleFullscreen,
     data,
     busy,
     error,

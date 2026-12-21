@@ -39,13 +39,14 @@ Every component implementing `toUiDocument` works across GUI and terminal hosts 
 
 1. **GUI host (`io.modelcontextprotocol/ui`)**: Sandboxed MCP Apps iframe with host theme/CSS variable sync.
 2. **Terminal PTY overlay (`AGENT_UI_OVERLAY_SOCK`)**: 24-bit TrueColor TUI with Braille charts and keyboard approval.
-3. **MCP Elicitation (`elicitInput`)**: Native terminal confirmation form for pending approvals.
-4. **Unicode terminal card**: Plain text card fallback when neither UI nor Elicitation is supported.
+3. **MCP Elicitation (`elicitInput`)**: Native terminal confirmation for pending approvals. No form fields: Accept approves, Decline or cancel stops.
+4. **Unicode terminal card**: Plain text card fallback when neither UI nor Elicitation is supported. Also placed in `structuredContent.terminalCard`, because some hosts pass only structured content to the model.
 
 ### 4. Approval gate & security boundaries
-- **Single-use `ActionPlan` (`planHash` CAS)**: `approve_action_plan` and `cancel_action_plan` are registered with `visibility: ["app"]`, so the LLM cannot invoke them directly.
+- **Single-use `ActionPlan` (`planHash` CAS)**: `approve_action_plan` and `cancel_action_plan` are registered with `visibility: ["app"]`. `planHash` is an HMAC signed with a per-process secret, so the model cannot recompute it, and on hosts without the UI extension (terminal hosts that ignore `visibility`) the server rejects `approve_action_plan` outright. In terminals, approval happens only through the TUI overlay or an Elicitation prompt.
+- **Approvers see what will run**: secret masking exists for the model and logs, so values containing command substitution (`$( )`, backticks) are never masked; they are shown verbatim and the risk is raised to critical.
 - **`SecretVault`**: Stores credentials per session with origin binding, TTL expiration, and automatic masking before data reaches the model or UI logs.
-- **`network-guard`**: Classifies loopback, RFC1918 private ranges, and cloud metadata IPs (`ipaddr.js`) and blocks unapproved requests.
+- **`network-guard` (helper)**: Provides `safeFetch`, which classifies loopback, RFC1918 private ranges, and cloud metadata IPs (`ipaddr.js`). It is a helper for custom components that call HTTP directly; the built-in components do not use it.
 
 ## Tools & optional presets
 
@@ -91,7 +92,19 @@ Add the server to your MCP client config (Claude Desktop, Cursor, Antigravity, e
 }
 ```
 
-You can also toggle presets dynamically without editing `mcp.json` (`npm run add:component -- command-reviewer` updates `mcp-app-components.json` and hot-reloads the running server). To create custom components, see [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) or use the bundled [mcp-app-component skill](./skills/mcp-app-component/SKILL.md).
+You can also toggle presets dynamically without editing `mcp.json` (`npm run add:component -- command-reviewer` updates `~/.mcp-app-components/config.json` and hot-reloads the running server). To create custom components, see [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) or use the bundled [mcp-app-component skill](./skills/mcp-app-component/SKILL.md).
+
+### Create your own cards in the conversation
+
+No commands needed. Ask your agent, for example "make a card that shows the pre-release checklist as a table".
+The agent sends the card source through `save_component`; the approval screen (GUI approval bar or the terminal approval prompt) shows the full source and its risks.
+Once you approve, it is saved to `~/.mcp-app-components/components/<id>/manifest.ts` and enabled right away. Edits work the same way, with the changed lines shown for approval.
+The approval screen shows the agent's plain-language explanation (AI explanation) next to what the server itself found in the code — commands, network, files, environment variables — with line numbers (server check). If they disagree, a warning goes on top and the risk is raised.
+
+To turn a card off, back on, or delete it, just say so ("delete the todo-board card"). The agent uses `change_component`, you approve it the same way, and deletes are backed up to `~/.mcp-app-components/.backups` first.
+Agent-written code never runs before approval, and an install that fails to load is rolled back. Your cards and the enabled list live in `~/.mcp-app-components`, so they survive reboots and reinstalls.
+
+To create files yourself instead, run `npm run create:component -- <id> --user` to scaffold a build-less component (a single `manifest.ts`) in `~/.mcp-app-components/components`. Shared team folders can be added with `MCP_APP_COMPONENTS_PATH`. See [docs/EXTERNAL_COMPONENTS.md](./docs/EXTERNAL_COMPONENTS.md).
 
 ## Repository layout
 

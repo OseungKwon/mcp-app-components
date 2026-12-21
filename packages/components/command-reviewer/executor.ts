@@ -1,10 +1,9 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import type {
-  ComponentExecutionResult,
-  ExecutionContext,
-  PreparedAction,
-  SecretVaultHandle,
+import {
+  runCommand,
+  type ComponentExecutionResult,
+  type ExecutionContext,
+  type PreparedAction,
+  type SecretVaultHandle,
 } from '@agent-ui/core-runtime';
 import { analyzeCommand, maskSecretsInText } from './analyzer.js';
 import type {
@@ -14,18 +13,7 @@ import type {
   NormalizedCommandAction,
 } from './schema.js';
 
-const execFileAsync = promisify(execFile);
 const MAX_OUTPUT_CHARS = 16_000;
-
-function truncateOutput(text: string): { text: string; truncated: boolean } {
-  if (text.length <= MAX_OUTPUT_CHARS) {
-    return { text, truncated: false };
-  }
-  return {
-    text: `${text.slice(0, MAX_OUTPUT_CHARS)}\n\n... (${text.length - MAX_OUTPUT_CHARS} chars truncated)`,
-    truncated: true,
-  };
-}
 
 export async function prepareCommandAction(
   input: CommandReviewerInput,
@@ -125,56 +113,22 @@ export async function executeCommandAction(
     });
   }
 
-  try {
-    const { stdout, stderr } = await execFileAsync('/bin/sh', ['-c', normalized.command], {
-      cwd: normalized.cwd,
-      timeout: normalized.timeoutMs,
-      maxBuffer: 4 * 1024 * 1024,
-      env: process.env,
-    });
+  const res = await runCommand(normalized.command, {
+    cwd: normalized.cwd,
+    timeoutMs: normalized.timeoutMs,
+    maxOutputChars: MAX_OUTPUT_CHARS,
+  });
 
-    const out = truncateOutput(maskAndVault(stdout ?? '', ctx.vault));
-    const err = truncateOutput(maskAndVault(stderr ?? '', ctx.vault));
-
-    return buildResult(normalized, {
-      executedAt,
-      exitCode: 0,
-      durationMs: Date.now() - startedAt,
-      timedOut: false,
-      stdout: out.text,
-      stderr: err.text,
-      truncated: out.truncated || err.truncated,
-    });
-  } catch (error) {
-    const execErr = error as {
-      code?: number | string;
-      killed?: boolean;
-      signal?: string;
-      stdout?: string;
-      stderr?: string;
-      message?: string;
-    };
-    const timedOut = Boolean(execErr.killed && execErr.signal === 'SIGTERM');
-    const exitCode = typeof execErr.code === 'number' ? execErr.code : 1;
-    const rawStdout = typeof execErr.stdout === 'string' ? execErr.stdout : '';
-    const rawStderr =
-      typeof execErr.stderr === 'string' && execErr.stderr.length > 0
-        ? execErr.stderr
-        : execErr.message ?? String(error);
-
-    const out = truncateOutput(maskAndVault(rawStdout, ctx.vault));
-    const err = truncateOutput(maskAndVault(rawStderr, ctx.vault));
-
-    return buildResult(normalized, {
-      executedAt,
-      exitCode,
-      durationMs: Date.now() - startedAt,
-      timedOut,
-      stdout: out.text,
-      stderr: err.text,
-      truncated: out.truncated || err.truncated,
-    });
-  }
+  return buildResult(normalized, {
+    executedAt,
+    // 시그널로 끝났거나 셸을 띄우지 못하면 기존 동작대로 1로 보고
+    exitCode: res.spawnError ? 1 : (res.exitCode ?? 1),
+    durationMs: res.durationMs,
+    timedOut: res.timedOut,
+    stdout: maskAndVault(res.stdout, ctx.vault),
+    stderr: maskAndVault(res.spawnError ?? res.stderr, ctx.vault),
+    truncated: res.truncated,
+  });
 }
 
 function maskAndVault(text: string, vault: SecretVaultHandle): string {

@@ -1,4 +1,4 @@
-import type { ApprovalReviewCard, Provenance, RiskSummary, UiDocument } from '../protocol.js';
+import type { ApprovalReviewCard, Provenance, RiskSummary, UiBlock, UiDocument } from '../protocol.js';
 
 const RULE_WIDTH = 66;
 
@@ -120,6 +120,19 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
 
   const sections: TerminalCardSection[] = [];
 
+  if (reviewCard.summary) {
+    const { explanation, check } = reviewCard.summary;
+    if (check.status === 'mismatch') {
+      sections.push({ title: '⚠️ 확인 필요', lines: ['AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요.'] });
+    }
+    sections.push({ title: 'AI 설명', badge: '[에이전트가 쓴 글]', lines: [explanation ?? '(없음)'] });
+    sections.push({
+      title: '서버 확인',
+      badge: check.status === 'match' ? '[✓ AI 설명과 같아요]' : check.status === 'mismatch' ? '[✗ AI 설명과 달라요]' : undefined,
+      lines: [check.text],
+    });
+  }
+
   if (reviewCard.risk.reasons.length > 0) {
     sections.push({
       title: '위험 사유',
@@ -164,6 +177,10 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
     });
   }
 
+  if (reviewCard.details && reviewCard.details.length > 0) {
+    sections.push(...uiBlocksToSections(reviewCard.details));
+  }
+
   return renderTerminalCard({
     header: `${formatRiskBadge(reviewCard.risk.level)} ${title} · 사용자 승인 대기`,
     meta: [
@@ -175,12 +192,50 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
   });
 }
 
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+const shortenHome = (text: string) => {
+  const home = process.env.HOME;
+  return home && home.length > 1 ? text.split(home).join('~') : text;
+};
+
+/**
+ * 승인 프롬프트 맨 위에 올 3줄 요약.
+ * Claude Code 2.1.353은 Elicitation 메시지를 창 크기와 상관없이 앞 3줄만 보여 주고 나머지를 접는다.
+ * 그래서 무엇을 실행하는지 · 왜 위험한지 · 무엇이 바뀌는지(+ 전체 내용 보는 법)를 앞 3줄 안에 넣는다.
+ */
+export function formatApprovalHeadline(params: Pick<ApprovalTerminalCardParams, 'title' | 'reviewCard'>): string[] {
+  const { title, reviewCard } = params;
+  const preview = reviewCard.commandPreview.split('\n').map((l) => l.trim()).filter(Boolean);
+  const summary = reviewCard.summary;
+  if (summary) {
+    // 쉬운 말 요약이 있으면 첫 3줄을 「무엇인지 · 서버 확인 · 실행 내용」으로 쓴다 (Claude Code는 3줄만 보여 준다)
+    const first = summary.explanation?.split(/(?<=[.!?。]|요\.?)\s+/)[0] ?? 'AI 설명 없음';
+    const check =
+      summary.check.status === 'mismatch'
+        ? `⚠️ AI 설명과 실제 코드가 달라요 — 서버 확인: ${summary.check.text}`
+        : `서버 확인: ${summary.check.text}${summary.check.status === 'match' ? ' ✓ AI 설명과 같아요' : ''}`;
+    return [
+      clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${summary.headline ?? title} — ${first}`), 150),
+      clip(shortenHome(check), 150),
+      `${clip(shortenHome(`실행: ${preview.join(' · ')}`), 90)} · 전체 내용: 아래 (접혀 있으면 ctrl+o)`,
+    ];
+  }
+  return [
+    clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${title} — 실행: ${preview.join(' · ')}`), 150),
+    clip(shortenHome(`위험: ${reviewCard.risk.reasons.join(' / ') || '없음'}`), 150),
+    `${clip(shortenHome(`변경: ${reviewCard.sideEffects.value.join(', ') || '없음'}`), 90)} · 전체 내용: 아래 (접혀 있으면 ctrl+o)`,
+  ];
+}
+
 export function formatElicitationPrompt(params: ApprovalTerminalCardParams): string {
   const card = formatApprovalTerminalCard(params);
   return [
+    ...formatApprovalHeadline(params),
+    '',
     card,
     '',
-    '위 작업을 1회 실행하려면 승인(confirm=true)을 선택하세요. 거절하거나 취소하면 작업이 즉시 중단됩니다.',
+    'Accept를 누르면 위 작업을 1회 실행합니다. Decline이나 취소를 누르면 실행하지 않습니다.',
   ].join('\n');
 }
 
@@ -199,6 +254,71 @@ function renderAsciiSparkline(values: number[]): string {
     .join('');
 }
 
+const BRAILLE_BITS = [
+  [0x01, 0x08],
+  [0x02, 0x10],
+  [0x04, 0x20],
+  [0x40, 0x80],
+] as const;
+
+function renderBrailleChart(
+  values: number[],
+  options: { cols?: number; rows?: number; unit?: string } = {},
+): string {
+  const cols = options.cols ?? 36;
+  const rows = options.rows ?? 4;
+  const unit = options.unit ?? '';
+  const w = cols * 2;
+  const h = rows * 4;
+  const grid = Array.from({ length: rows }, () => new Array<number>(cols).fill(0));
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = Math.max(1, max - min);
+
+  const setDot = (px: number, py: number) => {
+    if (px < 0 || px >= w || py < 0 || py >= h) return;
+    const cx = Math.floor(px / 2);
+    const cy = Math.floor(py / 4);
+    grid[cy]![cx]! |= BRAILLE_BITS[py % 4]![px % 2]!;
+  };
+
+  const plotLine = (x0: number, y0: number, x1: number, y1: number) => {
+    const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+    for (let i = 0; i <= steps; i++) {
+      const px = Math.round(x0 + ((x1 - x0) * i) / steps);
+      const py = Math.round(y0 + ((y1 - y0) * i) / steps);
+      setDot(px, py);
+    }
+  };
+
+  const pts = values.map((v, i) => ({
+    x: Math.round((i / Math.max(1, values.length - 1)) * (w - 1)),
+    y: Math.round((1 - (v - min) / span) * (h - 1)),
+  }));
+  for (let i = 1; i < pts.length; i++) {
+    plotLine(pts[i - 1]!.x, pts[i - 1]!.y, pts[i]!.x, pts[i]!.y);
+  }
+
+  const maxLabel = `${max}${unit}`;
+  const midLabel = `${Math.round((max + min) / 2)}${unit}`;
+  const minLabel = `${min}${unit}`;
+  const labelW = Math.max(maxLabel.length, midLabel.length, minLabel.length);
+  const lines = grid.map((row, r) => {
+    const label =
+      r === 0
+        ? maxLabel.padStart(labelW)
+        : r === rows - 1
+          ? minLabel.padStart(labelW)
+          : r === Math.floor(rows / 2)
+            ? midLabel.padStart(labelW)
+            : ' '.repeat(labelW);
+    const dots = row.map((bits) => String.fromCharCode(0x2800 + bits)).join('');
+    return `${label} │ ${dots}`;
+  });
+  lines.push(`${' '.repeat(labelW)} └${'─'.repeat(cols + 1)}`);
+  return lines.join('\n');
+}
+
 function formatStatusTag(status?: UiDocument['status']): string {
   switch (status) {
     case 'ok':
@@ -212,22 +332,27 @@ function formatStatusTag(status?: UiDocument['status']): string {
   }
 }
 
-export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): string {
-  const meta: Array<{ label: string; value: string }> = [];
-  if (doc.subtitle) meta.push({ label: '범위', value: doc.subtitle });
-  if (doc.tags && doc.tags.length > 0) {
-    meta.push({ label: '태그', value: doc.tags.map((t) => `#${t.label}`).join('  ') });
+function formatStatusSymbol(status?: UiDocument['status']): string {
+  switch (status) {
+    case 'ok':
+      return '●';
+    case 'warn':
+      return '▲';
+    case 'error':
+      return '✗';
+    default:
+      return '○';
   }
-  if (doc.meta) {
-    for (const m of doc.meta) {
-      meta.push({ label: m.key, value: m.value });
-    }
-  }
-  if (sessionId) meta.push({ label: '세션 ID', value: sessionId });
+}
 
+function escapeMdCell(text: string): string {
+  return stripAnsi(text).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+}
+
+function uiBlocksToSections(blocks: UiBlock[]): TerminalCardSection[] {
   const sections: TerminalCardSection[] = [];
 
-  for (const block of doc.blocks) {
+  for (const block of blocks) {
     switch (block.type) {
       case 'chart': {
         const unit = block.unit ? ` ${block.unit}` : '';
@@ -337,9 +462,124 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
     }
   }
 
-  return renderTerminalCard({
-    header: `${formatStatusTag(doc.status)} ${doc.title}`,
-    meta,
-    sections,
-  });
+  return sections;
+}
+
+export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): string {
+  const parts: string[] = [];
+  parts.push(`### ${formatStatusTag(doc.status)} ${formatStatusSymbol(doc.status)} ${stripAnsi(doc.title)}`);
+
+  const metaParts: string[] = [];
+  if (doc.subtitle) metaParts.push(`\`${stripAnsi(doc.subtitle)}\``);
+  if (doc.tags && doc.tags.length > 0) {
+    metaParts.push(doc.tags.map((t) => `#${stripAnsi(t.label)}`).join(' '));
+  }
+  if (doc.meta) {
+    for (const m of doc.meta) {
+      metaParts.push(`${stripAnsi(m.key)}: \`${stripAnsi(m.value)}\``);
+    }
+  }
+  if (sessionId) metaParts.push(`세션 ID: \`${stripAnsi(sessionId)}\``);
+  if (metaParts.length > 0) {
+    parts.push(metaParts.join(' · '));
+  }
+
+  for (const block of doc.blocks) {
+    parts.push('');
+    switch (block.type) {
+      case 'chart': {
+        const unit = block.unit ? ` ${block.unit}` : '';
+        const badge = block.unit ? ` [${block.unit}]` : ' [chart]';
+        parts.push(`#### ${stripAnsi(block.title)}${badge}`);
+        for (const s of block.series) {
+          if (s.values.length === 0) continue;
+          const min = Math.min(...s.values);
+          const max = Math.max(...s.values);
+          const last = s.values[s.values.length - 1] ?? 0;
+          if (s.values.length >= 2) {
+            parts.push('```text');
+            parts.push(renderBrailleChart(s.values, { unit: block.unit ?? '' }));
+            parts.push('```');
+            parts.push(`${stripAnsi(s.label)} · last=${last}${unit}, min=${min}, max=${max}`);
+          } else {
+            parts.push(`${stripAnsi(s.label)}: ${renderAsciiSparkline(s.values)} (last=${last}${unit}, min=${min}, max=${max})`);
+          }
+        }
+        break;
+      }
+      case 'kv': {
+        parts.push(`#### ${stripAnsi(block.title ?? '항목')}`);
+        parts.push('| 항목 | 값 |');
+        parts.push('| --- | --- |');
+        for (const item of block.items) {
+          const val = item.masked ? '••••••••' : item.value;
+          const prefix =
+            item.tone === 'error'
+              ? '✗ '
+              : item.tone === 'warn'
+                ? '▲ '
+                : item.tone === 'ok'
+                  ? '✓ '
+                  : '';
+          parts.push(`| ${escapeMdCell(item.key)} | ${prefix}${escapeMdCell(val)} |`);
+        }
+        break;
+      }
+      case 'table': {
+        parts.push(`#### ${stripAnsi(block.title ?? '표')} [${block.rows.length} rows]`);
+        parts.push(`| ${block.columns.map(escapeMdCell).join(' | ')} |`);
+        parts.push(`| ${block.columns.map(() => '---').join(' | ')} |`);
+        for (const row of block.rows) {
+          parts.push(`| ${block.columns.map((_, i) => escapeMdCell(row[i] ?? '')).join(' | ')} |`);
+        }
+        break;
+      }
+      case 'code': {
+        const lang = block.language ?? 'text';
+        const title = block.title ? `${stripAnsi(block.title)} [${lang}]` : `코드 / 로그 [${lang}]`;
+        parts.push(`#### ${title}`);
+        parts.push(`\`\`\`${lang}`);
+        parts.push(block.content.split('\n').slice(0, 40).map(stripAnsi).join('\n'));
+        parts.push('```');
+        break;
+      }
+      case 'diff': {
+        parts.push(`#### ${stripAnsi(block.title ?? '변경 사항 (Diff)')}`);
+        parts.push('```diff');
+        parts.push(block.lines.map(stripAnsi).join('\n'));
+        parts.push('```');
+        break;
+      }
+      case 'callout': {
+        const heading = `${stripAnsi(block.title ?? '안내')} ${formatStatusTag(block.tone)}`;
+        const bodyLines = stripAnsi(block.body).split('\n');
+        parts.push(`> **${heading}**`);
+        for (const line of bodyLines) {
+          parts.push(`> ${line}`);
+        }
+        break;
+      }
+      case 'actions': {
+        parts.push(`#### ${stripAnsi(block.title ?? '실행 가능 액션')} [${block.buttons.length} actions]`);
+        for (const b of block.buttons) {
+          parts.push(`- [${stripAnsi(b.label)}] (actionId: ${stripAnsi(b.id)})`);
+        }
+        break;
+      }
+      case 'form': {
+        parts.push(`#### ${stripAnsi(block.title ?? '입력 폼')} [form]`);
+        for (const f of block.fields) {
+          const req = f.required ? '*' : '';
+          const kind = f.kind ?? 'text';
+          const def = f.defaultValue ? ` = ${f.defaultValue}` : '';
+          const opts = f.options && f.options.length > 0 ? ` [${f.options.join(' | ')}]` : '';
+          parts.push(`- ${stripAnsi(f.label)}${req} (${stripAnsi(f.name)}: ${kind})${def}${opts}`);
+        }
+        parts.push(`- 제출 액션: ${stripAnsi(block.submitLabel ?? '제출')} (actionId: ${stripAnsi(block.actionId)})`);
+        break;
+      }
+    }
+  }
+
+  return parts.join('\n');
 }

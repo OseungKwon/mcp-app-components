@@ -30,6 +30,10 @@ export function ApprovalBar({
   busy,
   onApprove,
   onCancel,
+  fullscreen = false,
+  maxHeight,
+  onToggleFullscreen,
+  children,
 }: {
   planId: string;
   planHash: string;
@@ -38,7 +42,36 @@ export function ApprovalBar({
   busy: boolean;
   onApprove: (planId: string, planHash: string) => void;
   onCancel: (planId: string) => void;
+  /** 넓은 화면(fullscreen)으로 열려 있으면 자세한 내용을 처음부터 펼친다 */
+  fullscreen?: boolean;
+  /** 호스트가 알려 준 인라인 높이 상한(px). 없으면 높이 제한이 없는 것으로 보고 접지 않는다 */
+  maxHeight?: number;
+  /** 호스트가 넓은 화면을 지원할 때만 넘긴다. 없으면 버튼을 그리지 않는다 */
+  onToggleFullscreen?: () => void;
+  /** 자세히 보기 안에 넣을 추가 블록 (전체 소스 등) */
+  children?: React.ReactNode;
 }) {
+  // 기본은 전부 펼친다. 승인 버튼을 위험 이유 바로 아래에 둬서, 호스트가 카드를 잘라도 버튼은 보이게 한다.
+  // 호스트가 높이 상한(containerDimensions.maxHeight)을 알려 주고 실제 내용이 그보다 길 때만 자세한 내용을 접는다.
+  // 특정 호스트에 맞춘 분기 없이 규격 정보만 본다.
+  const [open, setOpen] = useState(true);
+  const [folded, setFolded] = useState(false);
+  React.useLayoutEffect(() => {
+    setOpen(true);
+    setFolded(false);
+  }, [planId]);
+  React.useLayoutEffect(() => {
+    if (fullscreen) {
+      setOpen(true);
+      return;
+    }
+    if (maxHeight && maxHeight > 0 && document.documentElement.scrollHeight > maxHeight) {
+      setOpen(false);
+      setFolded(true);
+    }
+  }, [fullscreen, maxHeight, planId]);
+  const reasons = reviewCard.risk.reasons;
+  const shownReasons = open ? reasons : reasons.slice(0, 3);
   const riskColor =
     reviewCard.risk.level === 'critical' || reviewCard.risk.level === 'high'
       ? 'var(--ui-danger)'
@@ -65,18 +98,21 @@ export function ApprovalBar({
           >
             {reviewCard.risk.level}
           </span>
-          <strong>사용자 명시적 승인 대기 중</strong>
+          <strong>{reviewCard.summary?.headline ?? '사용자 명시적 승인 대기 중'}</strong>
         </div>
         <span style={{ fontSize: 11, color: 'var(--ui-muted)', whiteSpace: 'nowrap' }}>
           만료: {new Date(expiresAt).toLocaleTimeString()}
         </span>
       </div>
 
-      {reviewCard.risk.reasons.length > 0 && (
+      {reviewCard.summary && <SummaryBox summary={reviewCard.summary} />}
+
+      {shownReasons.length > 0 && (
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: 'var(--ui-muted)' }}>
-          {reviewCard.risk.reasons.map((r, i) => (
+          {shownReasons.map((r, i) => (
             <li key={i}>{r}</li>
           ))}
+          {reasons.length > shownReasons.length && <li>외 {reasons.length - shownReasons.length}건 (자세히 보기)</li>}
         </ul>
       )}
 
@@ -103,8 +139,9 @@ export function ApprovalBar({
             borderRadius: 6,
             background: 'var(--ui-bg)',
             border: '1px solid var(--ui-border)',
-            overflowX: 'auto',
-            whiteSpace: 'pre',
+            // 승인할 명령은 접힌 상태에서도 전부 보여야 한다: 가로로 잘리거나 높이로 잘리지 않게 줄바꿈한다
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
             fontSize: 12,
           }}
         >
@@ -112,6 +149,50 @@ export function ApprovalBar({
         </pre>
       </div>
 
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+          paddingTop: 2,
+        }}
+      >
+        <div style={{ display: 'flex', gap: 6 }}>
+          {folded && (
+            <button type="button" className="ui-btn" style={{ fontSize: 12 }} onClick={() => setOpen((v) => !v)}>
+              {open ? '접기' : '자세히 보기'}
+            </button>
+          )}
+          {onToggleFullscreen && (
+            <button type="button" className="ui-btn" style={{ fontSize: 12 }} onClick={onToggleFullscreen}>
+              {fullscreen ? '카드로 보기' : '넓게 보기'}
+            </button>
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className="ui-btn ui-btn-danger"
+            disabled={busy}
+            onClick={() => onCancel(planId)}
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            className="ui-btn ui-btn-primary"
+            disabled={busy}
+            onClick={() => onApprove(planId, planHash)}
+          >
+            {busy ? '실행 / 호스트 확인 대기 중…' : '승인 및 1회 실행'}
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
           <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>사이드이펙트</span>
@@ -169,8 +250,8 @@ export function ApprovalBar({
               style={{
                 margin: 0,
                 fontSize: 12,
-                overflowX: 'auto',
-                whiteSpace: 'pre',
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
               }}
             >
               {reviewCard.rollback.value}
@@ -208,37 +289,49 @@ export function ApprovalBar({
         </div>
       )}
 
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 8,
-          paddingTop: 2,
-        }}
-      >
-        <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>
-          최초 1회 호스트 허용 후에는 이 버튼 1회로 실행됩니다.
-        </span>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            type="button"
-            className="ui-btn ui-btn-danger"
-            disabled={busy}
-            onClick={() => onCancel(planId)}
-          >
-            취소
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary"
-            disabled={busy}
-            onClick={() => onApprove(planId, planHash)}
-          >
-            {busy ? '실행 / 호스트 확인 대기 중…' : '승인 및 1회 실행'}
-          </button>
+          {children}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** AI 설명(에이전트가 쓴 글)과 서버 확인(코드에서 직접 찾은 사실)을 나란히 보여 준다. 접힌 상태에서도 보인다. */
+function SummaryBox({ summary }: { summary: NonNullable<ApprovalReviewCard['summary']> }) {
+  const { explanation, check } = summary;
+  const mismatch = check.status === 'mismatch';
+  const label = { fontSize: 11, color: 'var(--ui-muted)', marginBottom: 2 } as const;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {mismatch && (
+        <div
+          role="alert"
+          style={{
+            padding: '8px 10px',
+            borderRadius: 6,
+            border: '1px solid var(--ui-danger)',
+            color: 'var(--ui-danger)',
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          ⚠️ AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요.
+        </div>
+      )}
+      <div>
+        <div style={label}>AI 설명 · 에이전트가 쓴 글</div>
+        <div style={{ fontSize: 13, lineHeight: 1.5 }}>{explanation ?? '(설명 없음)'}</div>
+      </div>
+      <div>
+        <div style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
+          서버 확인
+          {check.status !== 'unchecked' && (
+            <span style={{ color: mismatch ? 'var(--ui-danger)' : 'var(--ui-accent)', fontWeight: 600 }}>
+              {mismatch ? '✗ AI 설명과 달라요' : '✓ AI 설명과 같아요'}
+            </span>
+          )}
+        </div>
+        <div style={{ fontSize: 13, lineHeight: 1.5 }}>{check.text}</div>
       </div>
     </div>
   );

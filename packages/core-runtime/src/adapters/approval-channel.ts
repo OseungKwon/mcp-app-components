@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { PendingPlanPayload } from '../protocol.js';
 import type { HostCapabilities } from '../types.js';
 import { tryRequestTerminalOverlay } from './overlay-ipc-client.js';
@@ -61,47 +62,43 @@ export async function tryResolveApprovalInTerminal(params: {
     reviewCard: pendingPlan.reviewCard,
   });
 
-  try {
-    const elicitation = await server.server.elicitInput({
-      mode: 'form',
-      message: promptMessage,
-      requestedSchema: {
-        type: 'object',
-        properties: {
-          confirm: {
-            type: 'boolean',
-            title: '위 명령을 1회 실행 승인합니다',
-            description:
-              '승인(true)을 선택해 제출하면 계획이 1회 실행됩니다. 선택하지 않거나 취소하면 실행되지 않습니다.',
-            default: false,
-          },
-          reason: {
-            type: 'string',
-            title: '메모 / 취소 사유 (선택)',
-            description: '취소하거나 거절할 때 사유를 남길 수 있습니다.',
-          },
-        },
-        required: ['confirm'],
-      },
-    });
+  // SDK 기본 요청 시간 제한(60초)을 그대로 쓰면, 사람이 소스를 읽는 사이 서버가 먼저 포기하고
+  // 그 뒤에 누른 승인은 버려진다. 승인 계획이 유효한 동안(만료 시각까지) 기다린다.
+  const timeout = Math.max(1_000, Date.parse(pendingPlan.expiresAt) - Date.now());
 
-    const formContent = (elicitation.content ?? {}) as { confirm?: boolean; reason?: string };
-    if (elicitation.action === 'accept' && formContent.confirm === true) {
+  try {
+    // 입력 항목을 두지 않는다. 확인 체크 같은 항목은 호스트마다 그리는 방식(스페이스 토글 · 체크박스 · 드롭다운)이 달라
+    // 사용법을 알 수 없다. 모든 호스트가 똑같이 주는 Accept · Decline · 취소만 쓴다: Accept = 승인, 나머지 = 실행 안 함.
+    const elicitation = await server.server.elicitInput(
+      {
+        mode: 'form',
+        message: promptMessage,
+        requestedSchema: { type: 'object', properties: {} },
+      },
+      { timeout },
+    );
+
+    if (elicitation.action === 'accept') {
       return { outcome: 'approve', planId: pendingPlan.planId, planHash: pendingPlan.planHash };
     }
-
-    const cancelReason =
-      typeof formContent.reason === 'string' && formContent.reason.trim().length > 0
-        ? formContent.reason.trim()
-        : elicitation.action === 'decline'
+    return {
+      outcome: 'cancel',
+      planId: pendingPlan.planId,
+      reason:
+        elicitation.action === 'decline'
           ? '사용자가 터미널 승인 프롬프트를 거절했습니다.'
-          : elicitation.action === 'cancel'
-            ? '사용자가 터미널 승인 프롬프트를 취소했습니다.'
-            : '실행 승인(confirm=true)이 선택되지 않아 취소되었습니다.';
-
-    return { outcome: 'cancel', planId: pendingPlan.planId, reason: cancelReason };
-  } catch {
-    // 호스트가 elicitation 호출을 거부하거나 오류/타임아웃이 발생하면 pending 유지 + 터미널 카드 폴백
+          : '사용자가 터미널 승인 프롬프트를 취소했습니다.',
+    };
+  } catch (err) {
+    if (err instanceof McpError && err.code === ErrorCode.RequestTimeout) {
+      // 승인 창이 열린 채 계획이 만료됐다. UI 없는 호스트에는 다른 승인 경로가 없으므로 대기로 두지 않고 끝낸다.
+      return {
+        outcome: 'cancel',
+        planId: pendingPlan.planId,
+        reason: '승인 창이 열린 채 승인 유효 시간이 지나 실행하지 않았습니다. 필요하면 다시 요청하세요.',
+      };
+    }
+    // 호스트가 elicitation 호출을 거부하거나 오류가 나면 pending 유지 + 터미널 카드 폴백
     return { outcome: 'pending' };
   }
 }

@@ -65,6 +65,8 @@ export default function App() {
     syncedMessage,
     client,
     runAction,
+    display,
+    toggleFullscreen,
   } = useAgentUiBridge<CommandSummary, CommandUiPayload>('command-reviewer');
 
   const payload = data?.uiPayload;
@@ -160,6 +162,9 @@ export default function App() {
           expiresAt={pendingPlan.expiresAt}
           reviewCard={pendingPlan.reviewCard}
           busy={busy}
+          fullscreen={display.mode === 'fullscreen'}
+        maxHeight={display.maxHeight}
+          onToggleFullscreen={display.canFullscreen ? () => void toggleFullscreen() : undefined}
           onApprove={(planId, planHash) => {
             void runAction(async () => {
               const next = await client.approvePlan(planId, planHash);
@@ -344,7 +349,7 @@ export default function App() {
 
           <div className="ui-card-footer" style={{ justifyContent: 'space-between' }}>
             <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
-              {syncedMessage || '실행 결과가 에이전트에 자동 전달됩니다.'}
+              {syncedMessage || '실행 결과를 대화에 넘깁니다.'}
             </span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               <CopyTextButton

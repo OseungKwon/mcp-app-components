@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "agent-ui-runtime": {
+    "mcp-app-components": {
       "command": "node",
       "args": ["../../packages/core-runtime/dist/index.js"]
     }

@@ -25,6 +25,7 @@
     "build:components-server": "npm run build:server --workspaces --if-present",
     "build": "npm run build:core && npm run build:components-server && npm run build:ui",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "pretest": "npm run build:core && npm run build:components-server",
     "test": "npm run test --workspaces --if-present",
     "start": "node packages/core-runtime/dist/index.js",
     "tui:demo": "node packages/tui-overlay/dist/cli.js --demo"
