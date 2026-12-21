@@ -36,11 +36,15 @@ npm run add:component -- <preset-id>
 - 사용자가 이미 스펙·모드·레이아웃을 명확히 지정했다면 이 단계를 짧게 확인하거나 생략하고 바로 3단계로 넘어간다.
 
 ### 3. 스캐폴딩 생성
+**기본은 저장소 밖, 빌드 없는 컴포넌트다.** 사용자가 이 저장소 자체를 개발하는 게 아니라면 `--user`로 만든다.
 ```bash
 cd <mcp-app-components 저장소 루트>
-npm run create:component -- <kebab-case-id> --title "<표시 이름>" [--mode presenter|executor]
+npm run create:component -- <kebab-case-id> --title "<표시 이름>" [--mode presenter|executor] --user
+npm run add:component -- <kebab-case-id>
 ```
-- `packages/components/<id>/` 하위에 보일러플레이트가 생성되며, 빌드 시 `core-runtime`이 디스크에서 동적으로 스캔해 자동 등록한다.
+- `~/.mcp-app-components/components/<id>/manifest.ts` 한 파일이 생성된다. 런타임 kit(`z`, `defineComponent`, `runCommand`)만 쓰므로 빌드 · `node_modules`가 필요 없고, 화면은 `toUiDocument` 블록을 universal-view · TUI · 터미널 카드가 같은 모양으로 그린다 (`docs/EXTERNAL_COMPONENTS.md`).
+- 팀이 함께 쓸 폴더에 만들 때는 `--user` 대신 `--dir <폴더>`를 쓰고, MCP 서버 env에 `MCP_APP_COMPONENTS_PATH`로 그 폴더를 추가한다.
+- 블록으로 표현하기 어려운 전용 React UI가 꼭 필요할 때만 `--user` 없이 실행해 `packages/components/<id>/`에 보일러플레이트를 만들고, 아래 4단계의 `view/App.tsx`를 구현한 뒤 빌드한다.
 
 ### 4. 핵심 파일 2개 구현
 1. **`packages/components/<id>/manifest.ts`**:

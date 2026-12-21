@@ -4,6 +4,10 @@
 
 ## 1. 1초 만에 컴포넌트 생성
 
+> 이 저장소를 fork하지 않고 내 폴더에서 빌드 없이 만들려면 `--user`(또는 `--dir <폴더>`)를 붙이세요. `manifest.ts` 한 파일만 만들어지고 화면은 universal-view가 그립니다. 자세한 내용은 [EXTERNAL_COMPONENTS.md](./EXTERNAL_COMPONENTS.md)를 참고하세요.
+
+아래는 이 저장소 안에 전용 React UI까지 갖춘 컴포넌트를 만드는 방법입니다.
+
 ```bash
 # Presenter 모드 (기본: 다른 MCP/CLI 데이터를 받아 시각화하고 사용자 선택을 반환)
 npm run create:component -- issue-picker --title "Issue Picker"

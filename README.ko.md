@@ -94,6 +94,8 @@ MCP 클라이언트 설정(Claude Desktop, Cursor, Antigravity 등)에 서버를
 
 `mcp.json`을 수정하지 않고도 `npm run add:component -- command-reviewer`로 `mcp-app-components.json`을 갱신하면 실행 중인 서버에 핫 리로드로 즉시 반영됩니다. 커스텀 컴포넌트를 직접 추가하고 싶다면 [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) 또는 동봉된 [mcp-app-component 스킬](./skills/mcp-app-component/SKILL.md)을 참고하세요.
 
+이 저장소를 fork하지 않고 내 카드를 만들려면 `npm run create:component -- <id> --user`로 `~/.mcp-app-components/components`에 빌드 없는 컴포넌트(`manifest.ts` 한 파일)를 만드세요. 팀이 함께 쓰는 폴더는 `MCP_APP_COMPONENTS_PATH`로 추가할 수 있습니다. 자세한 내용은 [docs/EXTERNAL_COMPONENTS.md](./docs/EXTERNAL_COMPONENTS.md)를 참고하세요.
+
 ## 저장소 구조
 
 ```text

@@ -94,6 +94,8 @@ Add the server to your MCP client config (Claude Desktop, Cursor, Antigravity, e
 
 You can also toggle presets dynamically without editing `mcp.json` (`npm run add:component -- command-reviewer` updates `mcp-app-components.json` and hot-reloads the running server). To create custom components, see [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) or use the bundled [mcp-app-component skill](./skills/mcp-app-component/SKILL.md).
 
+To build your own cards without forking this repo, run `npm run create:component -- <id> --user` to scaffold a build-less component (a single `manifest.ts`) in `~/.mcp-app-components/components`. Shared team folders can be added with `MCP_APP_COMPONENTS_PATH`. See [docs/EXTERNAL_COMPONENTS.md](./docs/EXTERNAL_COMPONENTS.md).
+
 ## Repository layout
 
 ```text
