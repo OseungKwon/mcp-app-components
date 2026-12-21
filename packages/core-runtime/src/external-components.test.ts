@@ -284,3 +284,25 @@ test('editing an external .ts or .mjs manifest is picked up on the next (cache-b
     t.cleanup();
   }
 });
+
+test('unchanged external manifests are reused instead of re-imported (no memory growth on repeated catalog opens)', async () => {
+  const t = makeTempLayout();
+  t.write(t.userDir, 'hello-card', 'manifest.ts', HELLO_TS);
+  try {
+    await withEnv({ MCP_APP_COMPONENTS_HOME: t.home, MCP_APP_COMPONENTS_PATH: undefined }, async () => {
+      const [first] = await loadComponentsFromDisk({ enabledIds: ['hello-card'], cacheBust: true });
+      const [second] = await loadComponentsFromDisk({ enabledIds: ['hello-card'], cacheBust: true });
+      assert.equal(first, second, '수정 시각이 같으면 같은 정의 객체를 재사용해야 한다');
+
+      const manifestPath = path.join(t.userDir, 'hello-card', 'manifest.ts');
+      fs.writeFileSync(manifestPath, HELLO_TS.replace("'Hello Card'", "'Hello Card v2'"));
+      const future = new Date(Date.now() + 10_000);
+      fs.utimesSync(manifestPath, future, future);
+      const [third] = await loadComponentsFromDisk({ enabledIds: ['hello-card'], cacheBust: true });
+      assert.notEqual(third, first);
+      assert.equal(third?.title, 'Hello Card v2');
+    });
+  } finally {
+    t.cleanup();
+  }
+});

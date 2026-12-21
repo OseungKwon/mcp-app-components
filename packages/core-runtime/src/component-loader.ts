@@ -234,7 +234,25 @@ export async function discoverAllComponentManifests(
  * - .ts는 tsx로 바로 불러온다 (빌드 불필요).
  * - default export가 함수면 componentKit을 넘겨 호출한다 (외부 폴더에 node_modules가 없어도 됨).
  */
+// 파일 경로별로 마지막으로 불러온 수정 시각과 정의를 기억한다.
+// tsImport는 호출마다 모듈을 새로 만들고 이전 모듈은 해제되지 않으므로,
+// 내용이 그대로인 파일을 Settings · 핫 리로드 때마다 다시 불러오면 메모리가 계속 늘어난다.
+const manifestCache = new Map<string, { mtimeMs: number; definition: AnyComponentDefinition | null }>();
+
 export async function importComponentManifest(
+  item: Pick<DiscoveredManifest, 'manifestPath' | 'mtimeMs'>,
+  options?: { cacheBust?: boolean },
+): Promise<AnyComponentDefinition | null> {
+  const cached = manifestCache.get(item.manifestPath);
+  if (cached && cached.mtimeMs === item.mtimeMs) {
+    return cached.definition;
+  }
+  const definition = await importManifestUncached(item, options);
+  manifestCache.set(item.manifestPath, { mtimeMs: item.mtimeMs, definition });
+  return definition;
+}
+
+async function importManifestUncached(
   item: Pick<DiscoveredManifest, 'manifestPath' | 'mtimeMs'>,
   options?: { cacheBust?: boolean },
 ): Promise<AnyComponentDefinition | null> {
