@@ -6,7 +6,7 @@ description: "에이전트용 인터랙티브 UI 컴포넌트를 조회·설계�
 # MCP App Components — 컴포넌트 탐색 · 시안 비교 · 추가 가이드
 
 ## 프로젝트 위치
-- 루트 경로: `/Users/oseungkwon/.gemini/antigravity/scratch/agent-ui-runtime` (GitHub: `OseungKwon/mcp-app-components`)
+- 루트 경로: 이 스킬이 들어 있는 `mcp-app-components` 저장소의 루트 (GitHub: `OseungKwon/mcp-app-components`). 아래 명령은 모두 저장소 루트에서 실행한다.
 - 참고 문서: `docs/DESIGN_GUIDE.md` (필수 — shadcn/ui 기반 디자인 규칙), `docs/CUSTOM_COMPONENT_GUIDE.md`, `docs/SKILL_INTEGRATION.md`
 
 ## 절차
@@ -16,7 +16,7 @@ description: "에이전트용 인터랙티브 UI 컴포넌트를 조회·설계�
 - 사용자가 "어떤 컴포넌트가 있어?", "프리셋 프리뷰 보여줘", "설정 열어줘"라고 물으면 먼저 `settings` 도구를 호출해 GUI/터미널에서 목록과 프리뷰를 직접 보고 활성/비활성·수정·삭제할 수 있게 한다.
 - CLI로 확인해야 할 때는 아래 명령을 실행한다:
 ```bash
-cd /Users/oseungkwon/.gemini/antigravity/scratch/agent-ui-runtime
+cd <mcp-app-components 저장소 루트>
 npm run list:components
 ```
 - 기본 실행 시에는 범용 도구(`view`, `settings`, `ui_state`)만 활성화되어 있으며, 내장 프리셋(`command-reviewer`)은 Opt-in으로 필요할 때 추가한다.
@@ -37,7 +37,7 @@ npm run add:component -- <preset-id>
 
 ### 3. 스캐폴딩 생성
 ```bash
-cd /Users/oseungkwon/.gemini/antigravity/scratch/agent-ui-runtime
+cd <mcp-app-components 저장소 루트>
 npm run create:component -- <kebab-case-id> --title "<표시 이름>" [--mode presenter|executor]
 ```
 - `packages/components/<id>/` 하위에 보일러플레이트가 생성되며, 빌드 시 `core-runtime`이 디스크에서 동적으로 스캔해 자동 등록한다.
@@ -56,10 +56,10 @@ npm run create:component -- <kebab-case-id> --title "<표시 이름>" [--mode pr
 
 ### 5. 빌드 · 타입체크 · 테스트 검증
 ```bash
-cd /Users/oseungkwon/.gemini/antigravity/scratch/agent-ui-runtime
+cd <mcp-app-components 저장소 루트>
 npm run build && npm run typecheck && npm test
 ```
 
 ### 6. 완료 안내
-- 생성된 도구명(`open_<id_with_underscores>`)과 테스트용 샘플 호출 프롬프트를 안내한다.
+- 생성된 도구명(`<id_with_underscores>` (manifest에 `toolName`을 지정했으면 그 이름))과 테스트용 샘플 호출 프롬프트를 안내한다.
 - `core-runtime`의 핫-리로드(`fs.watch` + `sendToolListChanged`)가 빌드 완료 시 새 도구를 자동 등록·알림한다. (호스트가 `tools/list_changed` 실시간 갱신을 지원하지 않는 경우에만 MCP 서버 재연결 안내)
