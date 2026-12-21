@@ -26,6 +26,24 @@ function parseIdList(raw: string): EnabledComponentSelection {
 }
 
 /**
+ * 실행 인자(--all / --with)나 환경 변수(MCP_APP_COMPONENTS)가 활성 목록을 고정하고 있는지 판별한다.
+ * 고정돼 있으면 mcp-app-components.json을 바꿔도 resolveEnabledComponents가 무시하므로
+ * Settings UI의 켜기/끄기가 핫 리로드 때 되돌아간다.
+ */
+export function detectEnabledOverride(
+  argv: string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+): 'cli' | 'env' | null {
+  if (argv.some((arg) => arg === '--all' || arg === '--with' || arg.startsWith('--with='))) {
+    return 'cli';
+  }
+  if (typeof env.MCP_APP_COMPONENTS === 'string' && env.MCP_APP_COMPONENTS.trim().length > 0) {
+    return 'env';
+  }
+  return null;
+}
+
+/**
  * 활성화할 컴포넌트 목록을 결정한다 (Opt-in 기본값: []).
  * 우선순위: CLI(--all / --with) → 환경변수(MCP_APP_COMPONENTS) → mcp-app-components.json → []
  */

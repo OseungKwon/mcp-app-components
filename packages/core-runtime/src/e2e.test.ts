@@ -706,3 +706,24 @@ test('E2E custom executor: core never masks secret values that contain command s
     await runtime.server.close();
   }
 });
+
+test('E2E Settings: enable/disable is refused (not silently reverted) when MCP_APP_COMPONENTS pins the list', async () => {
+  const pair = await connectTestPair({
+    extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [RESOURCE_MIME_TYPE] } },
+  });
+  const prev = process.env.MCP_APP_COMPONENTS;
+  process.env.MCP_APP_COMPONENTS = 'command-reviewer';
+  try {
+    const res = await pair.client.callTool({
+      name: 'manage_component_catalog',
+      arguments: { action: 'disable', componentId: 'command-reviewer' },
+    });
+    assert.equal(res.isError, true);
+    const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
+    assert.ok(text.includes('MCP_APP_COMPONENTS'), text);
+  } finally {
+    if (prev === undefined) delete process.env.MCP_APP_COMPONENTS;
+    else process.env.MCP_APP_COMPONENTS = prev;
+    await pair.close();
+  }
+});

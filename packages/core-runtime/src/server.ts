@@ -21,7 +21,7 @@ import {
   inspectComponentCatalog,
   mutateComponentCatalog,
 } from './component-catalog.js';
-import { loadComponentsFromDisk } from './component-loader.js';
+import { detectEnabledOverride, loadComponentsFromDisk, resolveEnabledComponents } from './component-loader.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
 import type { AnyComponentDefinition, HostCapabilities } from './types.js';
@@ -994,10 +994,18 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         throw new Error('componentId가 필요합니다.');
       }
 
+      const override = action === 'delete' ? null : detectEnabledOverride();
+      if (override) {
+        throw new Error(
+          `서버가 ${override === 'cli' ? '실행 인자(--with / --all)' : 'MCP_APP_COMPONENTS 환경 변수'}로 컴포넌트 목록을 고정하고 있어 Settings에서 켜고 끌 수 없습니다. MCP 설정에서 이 값을 지우면 mcp-app-components.json 기준으로 관리됩니다.`,
+        );
+      }
+
       const mutated = await mutateComponentCatalog({ action, componentId });
+      // 핫 리로드와 같은 규칙으로 활성 목록을 다시 계산해 두 경로의 결과가 어긋나지 않게 한다
       const nextComponents = await loadComponentsFromDisk({
         cacheBust: true,
-        enabledIds: mutated.enabled,
+        enabledIds: await resolveEnabledComponents(),
       });
       syncComponents(nextComponents);
 
