@@ -216,3 +216,77 @@ test('GUI host: install waits for the approval bar and then runs once', async ()
     await host.close();
   }
 });
+
+test('change_component: terminal host can disable, re-enable and delete (with backup) after approval', async () => {
+  let answer: Elicit = accept;
+  const host = await connectHost(CLAUDE_CODE_CAPS, (m) => answer(m));
+  const enabled = () => JSON.parse(fs.readFileSync(path.join(host.home, 'config.json'), 'utf-8')).enabled as string[];
+  const toolNames = async () => (await host.client.listTools()).tools.map((t) => t.name);
+  try {
+    await host.client.callTool({ name: 'save_component', arguments: { id: 'release-check', source: CARD('v1') } });
+    assert.ok((await toolNames()).includes('change_component'), '대화용 도구는 모델에게 보여야 한다');
+
+    const off = await host.client.callTool({ name: 'change_component', arguments: { id: 'release-check', action: 'disable' } });
+    assert.notEqual(off.isError, true, textOf(off));
+    assert.deepEqual(enabled(), []);
+    assert.ok(!(await toolNames()).includes('release_check'), '끄면 도구 목록에서 빠져야 한다');
+    assert.ok(fs.existsSync(host.manifestPath('release-check')), '끄기는 파일을 남긴다');
+
+    const on = await host.client.callTool({ name: 'change_component', arguments: { id: 'release-check', action: 'enable' } });
+    assert.notEqual(on.isError, true, textOf(on));
+    assert.ok((await toolNames()).includes('release_check'));
+
+    answer = () => ({ action: 'decline' });
+    await host.client.callTool({ name: 'change_component', arguments: { id: 'release-check', action: 'delete' } });
+    assert.ok(fs.existsSync(host.manifestPath('release-check')), '거절하면 지우지 않는다');
+
+    answer = accept;
+    const del = await host.client.callTool({ name: 'change_component', arguments: { id: 'release-check', action: 'delete' } });
+    assert.notEqual(del.isError, true, textOf(del));
+    assert.equal(fs.existsSync(path.dirname(host.manifestPath('release-check'))), false);
+    assert.deepEqual(enabled(), []);
+    assert.ok(!(await toolNames()).includes('release_check'));
+    const backupDir = (del.structuredContent as { backupDir: string }).backupDir;
+    assert.equal(fs.readFileSync(path.join(backupDir, 'manifest.ts'), 'utf-8'), CARD('v1'), '백업에서 되살릴 수 있어야 한다');
+    assert.ok(host.messages.at(-1)?.includes('지우기'), '승인 화면에 무엇을 하는지 보여야 한다');
+  } finally {
+    await host.close();
+  }
+});
+
+test('change_component refuses what it should not do, without asking for approval', async () => {
+  const host = await connectHost(CLAUDE_CODE_CAPS, accept);
+  try {
+    const missing = await host.client.callTool({ name: 'change_component', arguments: { id: 'nope', action: 'delete' } });
+    assert.equal(missing.isError, true);
+    assert.ok(textOf(missing).includes('찾지 못했습니다'));
+
+    const builtin = await host.client.callTool({ name: 'change_component', arguments: { id: 'command-reviewer', action: 'delete' } });
+    assert.equal(builtin.isError, true);
+    assert.ok(textOf(builtin).includes('내장 컴포넌트라 지울 수 없습니다'));
+
+    const alreadyOff = await host.client.callTool({ name: 'change_component', arguments: { id: 'command-reviewer', action: 'disable' } });
+    assert.equal(alreadyOff.isError, true);
+    assert.ok(textOf(alreadyOff).includes('이미 꺼져'));
+    assert.equal(host.messages.length, 0, '거절할 요청은 승인 화면을 띄우지 않는다');
+  } finally {
+    await host.close();
+  }
+});
+
+test('change_component on a GUI host waits for the approval bar and runs once', async () => {
+  const host = await connectHost({ extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [RESOURCE_MIME_TYPE] } } });
+  try {
+    const pending = await host.client.callTool({ name: 'change_component', arguments: { id: 'command-reviewer', action: 'enable' } });
+    const plan = (pending._meta as { agentUiPayload: { pendingPlan: { planId: string; planHash: string } } }).agentUiPayload.pendingPlan;
+    assert.equal(fs.existsSync(path.join(host.home, 'config.json')), false, '승인 전에는 아무것도 바꾸지 않는다');
+
+    const done = await host.client.callTool({ name: 'approve_action_plan', arguments: { planId: plan.planId, planHash: plan.planHash } });
+    assert.notEqual(done.isError, true, textOf(done));
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(host.home, 'config.json'), 'utf-8')).enabled, ['command-reviewer']);
+    const again = await host.client.callTool({ name: 'approve_action_plan', arguments: { planId: plan.planId, planHash: plan.planHash } });
+    assert.equal(again.isError, true);
+  } finally {
+    await host.close();
+  }
+});

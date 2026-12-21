@@ -23,6 +23,7 @@ import {
 } from './component-catalog.js';
 import { detectEnabledOverride, loadComponentsFromDisk, resolveEnabledComponents } from './component-loader.js';
 import { COMPONENT_STUDIO_ID, createComponentStudio } from './component-studio.js';
+import { COMPONENT_SWITCH_ID, createComponentSwitch } from './component-switch.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
 import type { AnyComponentDefinition, FormatTextContext, HostCapabilities } from './types.js';
@@ -127,6 +128,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         '- settings: Browse, preview, enable/disable, edit, or delete UI components.',
         '- save_component: Create or edit a custom card/viewer/approval card in the conversation (the user approves the source). Use this instead of telling the user to run npm commands.',
         '- run_component: Run any enabled component by id when its own tool is not in your tool list yet.',
+        '- change_component: Enable, disable, or delete a component when the user asks in the conversation (the user approves; deletes are backed up).',
         ...componentInstructions,
         '- ui_state: Fetch the latest masked UI session snapshot.',
       ].join('\n'),
@@ -556,6 +558,8 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
   if (process.env.MCP_APP_COMPONENTS_DISABLE_STUDIO !== '1') {
     registerComponent(createComponentStudio({ reload: reloadFromDisk }));
     coreComponentIds.add(COMPONENT_STUDIO_ID);
+    registerComponent(createComponentSwitch({ reload: reloadFromDisk }));
+    coreComponentIds.add(COMPONENT_SWITCH_ID);
   }
 
   const syncComponents = (nextComponents: AnyComponentDefinition[]): ComponentSyncResult => {

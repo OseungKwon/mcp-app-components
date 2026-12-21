@@ -34,6 +34,7 @@ export const RESERVED_TOOL_NAMES = new Set([
   'submit_ui_action',
   'manage_component_catalog',
   COMPONENT_STUDIO_TOOL,
+  'change_component',
   'run_component',
 ]);
 
@@ -351,7 +352,7 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
             value:
               previousSource !== null
                 ? '이전 버전을 ~/.mcp-app-components/.backups 에 보관합니다'
-                : '대화에서 삭제를 요청하거나 Settings에서 삭제',
+                : '대화에서 지워 달라고 하면 change_component로 지웁니다 (Settings에서도 가능)',
             provenance: 'derived',
           },
           risk,
