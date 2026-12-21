@@ -11,7 +11,7 @@
       "name": "mcp-app-components",
       "source": "./",
       "description": "Render charts, tables, diffs, and approval cards in GUI MCP hosts and terminal CLIs.",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "license": "MIT"
     }
   ]
