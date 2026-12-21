@@ -15,6 +15,9 @@ import type { AnyComponentDefinition } from './types.js';
 
 // 테스트가 사용자의 실제 실행 중인 터미널 오버레이 포인터 파일에 연결되지 않도록 격리
 process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY = '1';
+// 사용자의 실제 ~/.mcp-app-components 컴포넌트가 테스트에 섞이지 않도록 격리
+process.env.MCP_APP_COMPONENTS_HOME = path.join(os.tmpdir(), 'mcp-app-components-test-empty-home');
+delete process.env.MCP_APP_COMPONENTS_PATH;
 
 async function connectTestPair(clientCaps: Record<string, unknown>) {
   const components = await loadComponentsFromDisk();

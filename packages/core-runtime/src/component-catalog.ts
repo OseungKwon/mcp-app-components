@@ -1,10 +1,13 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { renderUiDocumentCard } from './adapters/terminal-card.js';
 import {
-  DEFAULT_COMPONENTS_DIR,
+  type ComponentDir,
+  type ComponentSource,
   DEFAULT_CONFIG_PATH,
+  discoverAllComponentManifests,
+  importComponentManifest,
+  resolveComponentDirs,
   resolveEnabledComponents,
 } from './component-loader.js';
 import type { UiDocument } from './protocol.js';
@@ -21,6 +24,12 @@ export interface ComponentCatalogItem {
   description: string;
   mode: 'presenter' | 'executor';
   builtin: boolean;
+  /** 컴포넌트를 찾은 위치의 출처 (path · user · builtin) */
+  source: ComponentSource;
+  /** 컴포넌트 폴더 경로 */
+  location: string;
+  /** custom: 전용 React UI, universal: 공용 universal-view로 렌더링 */
+  uiMode: 'custom' | 'universal';
   enabled: boolean;
   built: boolean;
   tuiSupport: 'toUiDocument' | 'custom-text' | 'basic';
@@ -118,33 +127,58 @@ function buildFallbackPreview(
   };
 }
 
+interface CatalogCandidate {
+  folder: string;
+  dir: string;
+  source: ComponentSource;
+  manifestPath: string | null;
+  mtimeMs: number;
+}
+
+/**
+ * 카탈로그에 올릴 컴포넌트 폴더를 모은다.
+ * 로더와 같은 우선순위로 찾고, 내장 폴더의 빌드 전 컴포넌트(manifest.ts만 있음)도 목록에는 보여 준다.
+ */
+async function collectCatalogCandidates(dirs: ComponentDir[]): Promise<CatalogCandidate[]> {
+  const { manifests } = await discoverAllComponentManifests(dirs);
+  const byId = new Map<string, CatalogCandidate>(
+    manifests.map((m) => [m.folder, { folder: m.folder, dir: m.dir, source: m.source, manifestPath: m.manifestPath, mtimeMs: m.mtimeMs }]),
+  );
+  for (const { dir, source } of dirs) {
+    if (source !== 'builtin') continue;
+    let entries: import('node:fs').Dirent[];
+    try {
+      entries = await fsp.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || byId.has(entry.name)) continue;
+      const folderDir = path.join(dir, entry.name);
+      if (await fileExists(path.join(folderDir, 'manifest.ts'))) {
+        byId.set(entry.name, { folder: entry.name, dir: folderDir, source, manifestPath: null, mtimeMs: 0 });
+      }
+    }
+  }
+  return Array.from(byId.values());
+}
+
+function catalogDirs(componentsDir?: string): ComponentDir[] {
+  return componentsDir ? [{ dir: componentsDir, source: 'builtin' }] : resolveComponentDirs();
+}
+
 export async function inspectComponentCatalog(options?: {
   componentsDir?: string;
   configPath?: string;
 }): Promise<ComponentCatalogSnapshot> {
-  const componentsDir = options?.componentsDir ?? DEFAULT_COMPONENTS_DIR;
   const enabledSelection = await resolveEnabledComponents({ configPath: options?.configPath });
   const enabledSet = Array.isArray(enabledSelection) ? new Set(enabledSelection) : null;
 
-  let entries: import('node:fs').Dirent[];
-  try {
-    entries = await fsp.readdir(componentsDir, { withFileTypes: true });
-  } catch {
-    entries = [];
-  }
-
   const items: ComponentCatalogItem[] = [];
 
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const folder = entry.name;
-    const dir = path.join(componentsDir, folder);
-    const hasManifestTs = await fileExists(path.join(dir, 'manifest.ts'));
-    if (!hasManifestTs) continue;
-
-    const builtManifestPath = path.join(dir, 'dist-server', 'manifest.js');
+  for (const candidate of await collectCatalogCandidates(catalogDirs(options?.componentsDir))) {
+    const { folder, dir, source } = candidate;
     const builtUiPath = path.join(dir, 'dist', 'index.html');
-    const hasBuiltServer = await fileExists(builtManifestPath);
     const hasBuiltUi = await fileExists(builtUiPath);
 
     let id = folder;
@@ -153,20 +187,23 @@ export async function inspectComponentCatalog(options?: {
     let description = '';
     let mode: 'presenter' | 'executor' = 'presenter';
     let tuiSupport: 'toUiDocument' | 'custom-text' | 'basic' = 'basic';
+    let uiMode: 'custom' | 'universal' = 'custom';
+    let loaded = false;
 
-    if (hasBuiltServer) {
+    if (candidate.manifestPath) {
       try {
-        const stat = await fsp.stat(builtManifestPath);
-        const mod = (await import(`${pathToFileURL(builtManifestPath).href}?v=${Math.floor(stat.mtimeMs)}`)) as {
-          default?: AnyComponentDefinition;
-        };
-        const def = mod.default;
-        if (def && typeof def === 'object') {
+        const def = await importComponentManifest(
+          { manifestPath: candidate.manifestPath, mtimeMs: candidate.mtimeMs },
+          { cacheBust: true },
+        );
+        if (def) {
+          loaded = true;
           id = def.id ?? folder;
           toolName = def.toolName ?? id.replace(/-/g, '_');
           title = def.title ?? folder;
           description = def.description ?? '';
           mode = def.prepare || def.execute ? 'executor' : 'presenter';
+          uiMode = def.uiEntryPath ? 'custom' : 'universal';
           tuiSupport = def.toUiDocument
             ? 'toUiDocument'
             : def.formatTextSummary
@@ -174,7 +211,7 @@ export async function inspectComponentCatalog(options?: {
               : 'basic';
         }
       } catch {
-        // 빌드 불일치 시 기본값 유지
+        // 빌드 불일치 · 로드 실패 시 기본값 유지
       }
     }
 
@@ -190,8 +227,12 @@ export async function inspectComponentCatalog(options?: {
       description,
       mode,
       builtin: BUILTIN_PRESET_IDS.has(id),
+      source,
+      location: dir,
+      uiMode,
       enabled,
-      built: hasBuiltServer && hasBuiltUi,
+      // 전용 UI를 쓰는 컴포넌트는 UI 번들까지, universal-view를 쓰는 컴포넌트는 manifest 로드만 되면 사용 가능
+      built: loaded && (uiMode === 'universal' || hasBuiltUi),
       tuiSupport,
       samplePrompt,
       previewDocument,
@@ -234,7 +275,6 @@ export async function mutateComponentCatalog(params: {
   componentsDir?: string;
   configPath?: string;
 }): Promise<{ message: string; enabled: string[] }> {
-  const componentsDir = params.componentsDir ?? DEFAULT_COMPONENTS_DIR;
   const configPath = params.configPath ?? process.env.MCP_APP_COMPONENTS_CONFIG ?? DEFAULT_CONFIG_PATH;
   const id = params.componentId.trim();
 
@@ -242,16 +282,11 @@ export async function mutateComponentCatalog(params: {
     throw new Error(`유효하지 않은 컴포넌트 ID입니다: ${id}`);
   }
 
-  const targetDir = path.resolve(componentsDir, id);
-  if (!targetDir.startsWith(path.resolve(componentsDir) + path.sep)) {
-    throw new Error('허용되지 않은 컴포넌트 경로입니다.');
-  }
-
   const current = await readEnabledList(configPath);
+  const target = (await collectCatalogCandidates(catalogDirs(params.componentsDir))).find((c) => c.folder === id);
 
   if (params.action === 'enable') {
-    const hasManifest = await fileExists(path.join(targetDir, 'manifest.ts'));
-    if (!hasManifest) {
+    if (!target) {
       throw new Error(`존재하지 않는 컴포넌트입니다: ${id}`);
     }
     const next = await writeEnabledList(configPath, [...current, id]);
@@ -269,6 +304,18 @@ export async function mutateComponentCatalog(params: {
   // delete
   if (BUILTIN_PRESET_IDS.has(id)) {
     throw new Error(`내장 프리셋(${id})은 삭제할 수 없습니다. 비활성화(disable)를 사용하세요.`);
+  }
+  if (!target) {
+    throw new Error(`존재하지 않는 컴포넌트입니다: ${id}`);
+  }
+  if (target.source === 'path') {
+    // MCP_APP_COMPONENTS_PATH는 프로젝트 · 팀 공유 폴더일 수 있으므로 Settings에서 지우지 않는다
+    throw new Error(`${id}는 공유 폴더(${target.dir})의 컴포넌트라 Settings에서 삭제할 수 없습니다. 비활성화를 사용하거나 폴더에서 직접 지우세요.`);
+  }
+  const parentDir = path.resolve(path.dirname(target.dir));
+  const targetDir = path.resolve(target.dir);
+  if (!targetDir.startsWith(parentDir + path.sep) || path.basename(targetDir) !== id) {
+    throw new Error('허용되지 않은 컴포넌트 경로입니다.');
   }
   await fsp.rm(targetDir, { recursive: true, force: true });
   const next = await writeEnabledList(

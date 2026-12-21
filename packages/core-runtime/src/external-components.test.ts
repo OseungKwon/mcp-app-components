@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { inspectComponentCatalog, mutateComponentCatalog } from './component-catalog.js';
+import { DEFAULT_COMPONENTS_DIR, loadComponentsFromDisk, resolveComponentDirs } from './component-loader.js';
+import { createAgentUiRuntimeServer } from './server.js';
+import type { AnyComponentDefinition } from './types.js';
+
+process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY = '1';
+
+// 빌드 없이 TS로 쓴 factory 컴포넌트 (런타임이 넘겨준 z · defineComponent만 사용, node_modules 불필요)
+const HELLO_TS = `
+export default ({ z, defineComponent }: any) =>
+  defineComponent({
+    id: 'hello-card',
+    title: 'Hello Card',
+    description: '이름을 받아 인사 카드를 보여 줍니다.',
+    inputSchema: z.object({ name: z.string(), sessionId: z.string().optional() }),
+    toUiDocument: (ctx: any) =>
+      ctx.uiPayload
+        ? { title: 'Hello ' + ctx.uiPayload.name, status: 'info', blocks: [{ type: 'kv', items: [{ key: 'name', value: ctx.uiPayload.name }] }] }
+        : null,
+  });
+`;
+
+// 빌드 없이 JS로 쓴 executor (kit.runCommand로 실행, 전용 UI 없음)
+const RUNNER_MJS = (label: string) => `
+export default ({ z, defineComponent, runCommand }) =>
+  defineComponent({
+    id: 'echo-runner',
+    title: 'Echo Runner ${label}',
+    description: '문구를 echo 합니다.',
+    inputSchema: z.object({ text: z.string() }),
+    prepare: async (input) => ({
+      normalized: input,
+      requiresApproval: true,
+      reviewCard: {
+        commandPreview: 'echo ' + input.text,
+        sideEffects: { value: ['표준 출력만 사용'], provenance: 'derived' },
+        risk: { level: 'low', reasons: ['읽기 전용'] },
+      },
+    }),
+    execute: async (normalized) => {
+      const res = await runCommand('echo ' + JSON.stringify(normalized.text));
+      return { summary: { exitCode: res.exitCode }, uiPayload: { stdout: res.stdout } };
+    },
+    toUiDocument: (ctx) =>
+      ctx.uiPayload ? { title: 'Echo 결과', blocks: [{ type: 'code', content: ctx.uiPayload.stdout }] } : null,
+  });
+`;
+
+function makeTempLayout() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-app-ext-'));
+  const home = path.join(root, 'home');
+  const shared = path.join(root, 'shared');
+  const write = (base: string, id: string, file: string, content: string) => {
+    fs.mkdirSync(path.join(base, id), { recursive: true });
+    fs.writeFileSync(path.join(base, id, file), content);
+  };
+  return {
+    root,
+    home,
+    userDir: path.join(home, 'components'),
+    shared,
+    write,
+    configPath: path.join(root, 'mcp-app-components.json'),
+    cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+async function withEnv<T>(vars: Record<string, string | undefined>, fn: () => Promise<T>): Promise<T> {
+  const prev: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(vars)) {
+    prev[k] = process.env[k];
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+async function connectGui(components: AnyComponentDefinition[]) {
+  const runtime = createAgentUiRuntimeServer(components);
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const client = new Client(
+    { name: 'test-gui', version: '1.0.0' },
+    { capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [RESOURCE_MIME_TYPE] } } } as never },
+  );
+  await Promise.all([runtime.server.connect(st), client.connect(ct)]);
+  return {
+    client,
+    close: async () => {
+      await client.close();
+      await runtime.server.close();
+    },
+  };
+}
+
+test('resolveComponentDirs orders PATH entries, then the user folder, then built-in, without duplicates', () => {
+  const dirs = resolveComponentDirs({
+    MCP_APP_COMPONENTS_PATH: ['/tmp/a', '/tmp/b', '/tmp/a'].join(path.delimiter),
+    MCP_APP_COMPONENTS_HOME: '/tmp/home',
+  });
+  assert.deepEqual(dirs, [
+    { dir: path.resolve('/tmp/a'), source: 'path' },
+    { dir: path.resolve('/tmp/b'), source: 'path' },
+    { dir: path.resolve('/tmp/home/components'), source: 'user' },
+    { dir: DEFAULT_COMPONENTS_DIR, source: 'builtin' },
+  ]);
+
+  const homeDefault = resolveComponentDirs({ MCP_APP_COMPONENTS_HOME: '~/custom-home' });
+  assert.equal(homeDefault[0]?.dir, path.join(os.homedir(), 'custom-home', 'components'));
+});
+
+test('a build-less TS factory component in the user folder loads and renders through universal-view', async () => {
+  const t = makeTempLayout();
+  t.write(t.userDir, 'hello-card', 'manifest.ts', HELLO_TS);
+  try {
+    await withEnv({ MCP_APP_COMPONENTS_HOME: t.home, MCP_APP_COMPONENTS_PATH: undefined }, async () => {
+      const components = await loadComponentsFromDisk({ enabledIds: ['hello-card'] });
+      assert.deepEqual(components.map((c) => c.id), ['hello-card']);
+      assert.equal(components[0]?.uiEntryPath, undefined);
+
+      const gui = await connectGui(components);
+      try {
+        const res = await gui.client.callTool({ name: 'hello_card', arguments: { name: 'Kim' } });
+        const payload = (res._meta as { agentUiPayload: { uiPayload: { document?: { title: string } } } }).agentUiPayload
+          .uiPayload;
+        // 전용 UI가 없으므로 universal-view가 그릴 문서가 uiPayload.document에 실린다
+        assert.equal(payload.document?.title, 'Hello Kim');
+      } finally {
+        await gui.close();
+      }
+    });
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a build-less JS executor without its own UI can be approved from the GUI and uses kit.runCommand', async () => {
+  const t = makeTempLayout();
+  t.write(t.userDir, 'echo-runner', 'manifest.mjs', RUNNER_MJS('user'));
+  try {
+    await withEnv({ MCP_APP_COMPONENTS_HOME: t.home, MCP_APP_COMPONENTS_PATH: undefined }, async () => {
+      const components = await loadComponentsFromDisk({ enabledIds: ['echo-runner'] });
+      const gui = await connectGui(components);
+      try {
+        const pending = await gui.client.callTool({ name: 'echo_runner', arguments: { text: 'hi-from-outside' } });
+        const plan = (pending._meta as { agentUiPayload: { pendingPlan: { planId: string; planHash: string } } })
+          .agentUiPayload.pendingPlan;
+        assert.ok(plan.planHash.startsWith('hmac-sha256:'));
+
+        const done = await gui.client.callTool({ name: 'approve_action_plan', arguments: plan });
+        const doc = (done._meta as { agentUiPayload: { uiPayload: { document: { blocks: Array<{ content: string }> } } } })
+          .agentUiPayload.uiPayload.document;
+        assert.ok(doc.blocks[0]?.content.includes('hi-from-outside'));
+      } finally {
+        await gui.close();
+      }
+    });
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the same id in MCP_APP_COMPONENTS_PATH shadows the user folder; broken or mismatched manifests are skipped', async () => {
+  const t = makeTempLayout();
+  t.write(t.shared, 'echo-runner', 'manifest.mjs', RUNNER_MJS('shared'));
+  t.write(t.userDir, 'echo-runner', 'manifest.mjs', RUNNER_MJS('user'));
+  t.write(t.userDir, 'broken-card', 'manifest.mjs', 'export default () => { throw new Error("boom"); };');
+  t.write(t.userDir, 'wrong-id', 'manifest.mjs', RUNNER_MJS('x'));
+  try {
+    await withEnv({ MCP_APP_COMPONENTS_HOME: t.home, MCP_APP_COMPONENTS_PATH: t.shared }, async () => {
+      const components = await loadComponentsFromDisk({ enabledIds: ['echo-runner', 'broken-card', 'wrong-id'] });
+      assert.deepEqual(components.map((c) => c.title), ['Echo Runner shared']);
+    });
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('Settings catalog lists external components with their source, and only deletes from the user folder', async () => {
+  const t = makeTempLayout();
+  t.write(t.shared, 'echo-runner', 'manifest.mjs', RUNNER_MJS('shared'));
+  t.write(t.userDir, 'hello-card', 'manifest.ts', HELLO_TS);
+  try {
+    await withEnv({ MCP_APP_COMPONENTS_HOME: t.home, MCP_APP_COMPONENTS_PATH: t.shared }, async () => {
+      const catalog = await inspectComponentCatalog({ configPath: t.configPath });
+      const hello = catalog.items.find((i) => i.id === 'hello-card');
+      const runner = catalog.items.find((i) => i.id === 'echo-runner');
+      assert.equal(hello?.source, 'user');
+      assert.equal(hello?.uiMode, 'universal');
+      assert.equal(hello?.built, true);
+      assert.equal(runner?.source, 'path');
+      assert.equal(runner?.mode, 'executor');
+
+      await mutateComponentCatalog({ action: 'enable', componentId: 'hello-card', configPath: t.configPath });
+      assert.deepEqual(JSON.parse(fs.readFileSync(t.configPath, 'utf-8')).enabled, ['hello-card']);
+
+      await assert.rejects(
+        mutateComponentCatalog({ action: 'delete', componentId: 'echo-runner', configPath: t.configPath }),
+        /공유 폴더/,
+      );
+      assert.ok(fs.existsSync(path.join(t.shared, 'echo-runner')));
+
+      await mutateComponentCatalog({ action: 'delete', componentId: 'hello-card', configPath: t.configPath });
+      assert.equal(fs.existsSync(path.join(t.userDir, 'hello-card')), false);
+    });
+  } finally {
+    t.cleanup();
+  }
+});
