@@ -213,21 +213,20 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
         }
       },
       async sendMessage(text) {
+        // ui/message를 받은 호스트는 바로 보내거나, 허용을 묻거나, 입력창에 넣어 사용자에게 맡길 수 있다
+        // (Claude Desktop은 사용자가 이 앱의 메시지를 허용하기 전까지 입력창에 넣는다).
+        // 오류 없는 응답도 모델이 읽었다는 뜻은 아니므로 "전송됨"이라고 하지 않고, 허용을 묻는 동안 카드를 붙잡지 않도록 기다리지 않는다.
         if (mode === 'mcp-apps' && mcpApp) {
           const hostCaps = mcpApp.getHostCapabilities();
           if (hostCaps?.message) {
-            try {
-              const res = await mcpApp.sendMessage({
-                role: 'user',
-                content: [{ type: 'text', text }],
-              });
-              if (!res.isError) {
-                setSyncedMessage('에이전트에 결과 전송됨');
-                return true;
-              }
-            } catch {
-              // 호스트가 메시지 전송을 거부하거나 미지원 시 컨텍스트 동기화로 폴백
-            }
+            setSyncedMessage('대화로 넘기는 중');
+            mcpApp
+              .sendMessage({ role: 'user', content: [{ type: 'text', text }] })
+              .then((res) =>
+                setSyncedMessage(res.isError ? '대화로 넘기지 못함 · 결과를 직접 알려 주세요' : '대화로 넘김 · 입력창에 있으면 보내 주세요'),
+              )
+              .catch(() => setSyncedMessage('대화로 넘김 · 입력창에 있으면 보내 주세요'));
+            return true;
           }
         }
         return false;

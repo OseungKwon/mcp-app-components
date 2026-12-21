@@ -344,7 +344,7 @@ export default function App() {
 
           <div className="ui-card-footer" style={{ justifyContent: 'space-between' }}>
             <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
-              {syncedMessage || '실행 결과가 에이전트에 자동 전달됩니다.'}
+              {syncedMessage || '실행 결과를 대화로 넘깁니다. 입력창에 들어가면 보내 주세요.'}
             </span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               <CopyTextButton

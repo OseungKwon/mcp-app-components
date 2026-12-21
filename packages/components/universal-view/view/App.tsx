@@ -410,14 +410,20 @@ export default function App() {
         onApprove={(planId, planHash) => {
           void runAction(async () => {
             const next = await client.approvePlan(planId, planHash);
-            await client.sendMessage(`${cardTitle} 승인 후 1회 실행했습니다. 실행 결과를 확인하고 이어서 진행해줘.`);
+            const result = next.summary ? JSON.stringify(next.summary).slice(0, 2000) : '';
+            // 메시지가 입력창에 머물러도 다음 턴에 모델이 승인 사실을 알 수 있게 컨텍스트를 먼저 갱신한다
+            await client.syncContext(`[${cardTitle}] 사용자가 승인해 1회 실행함. 결과: ${result || '(요약 없음)'}`);
+            await client.sendMessage(
+              `${cardTitle}: 승인한 계획을 1회 실행했어요.${result ? ` 결과: ${result}` : ''} 결과를 확인하고 이어서 진행해 줘.`,
+            );
             return next;
           });
         }}
         onCancel={(planId) => {
           void runAction(async () => {
             const next = await client.cancelPlan(planId);
-            await client.sendMessage(`${cardTitle} 실행을 취소했습니다.`);
+            await client.syncContext(`[${cardTitle}] 사용자가 실행을 취소함`);
+            await client.sendMessage(`${cardTitle}: 실행을 취소했어요.`);
             return next;
           });
         }}
