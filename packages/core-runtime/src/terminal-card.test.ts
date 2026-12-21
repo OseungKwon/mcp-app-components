@@ -81,7 +81,10 @@ test('formatApprovalTerminalCard includes provenance badges, diff, rollback, and
       risk: { level: 'high', reasons: ['주의'] },
     },
   });
-  assert.ok(prompt.includes('Accept를 누르면 위 작업을 1회 실행합니다'));
+  assert.ok(prompt.includes('plan_abc'));
+  assert.ok(prompt.includes('승인 시 1회 실행'));
+  assert.equal(prompt.includes('╭─'), false, 'elicitation prompt should avoid box borders');
+  assert.equal(prompt.includes('ctrl+o'), false, 'elicitation prompt should avoid host-specific shortcuts');
 });
 
 test('renderUiDocumentCard formats chart sparklines, kv masking, table, code, diff, and callout', () => {
@@ -135,7 +138,7 @@ test('renderUiDocumentCard formats chart sparklines, kv masking, table, code, di
     'sess_dd_01',
   );
 
-  assert.ok(card.includes('### [WARN] ▲ Datadog · checkout-api APM'));
+  assert.ok(card.includes('**[WARN] ▲ Datadog · checkout-api APM**'));
   assert.ok(card.includes('apm/latency_ms [ms]'));
   assert.ok(card.includes('last=340 ms'));
   assert.ok(/[\u2800-\u28ff]/.test(card), 'chart should render Braille characters');
@@ -224,5 +227,7 @@ test('elicitation prompt puts what runs, why it is risky and what changes in the
   assert.ok(firstFour.includes('[HIGH] Deploy Card — 실행: helm upgrade api ./chart · --namespace prod'));
   assert.ok(firstFour.includes('위험: 운영 환경'));
   assert.ok(firstFour.includes('변경: api 재배포'));
-  assert.ok(text.includes('계획 ID'), '전체 카드는 그 아래에 그대로 있다');
+  assert.ok(text.includes('plan_1'), 'plan id is kept in the compact footer');
+  assert.equal(text.includes('╭─'), false, 'elicitation prompt should avoid box borders');
+  assert.equal(text.includes('ctrl+o'), false, 'elicitation prompt should avoid host-specific shortcuts');
 });

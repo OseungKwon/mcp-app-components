@@ -218,25 +218,66 @@ export function formatApprovalHeadline(params: Pick<ApprovalTerminalCardParams, 
     return [
       clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${summary.headline ?? title} — ${first}`), 150),
       clip(shortenHome(check), 150),
-      `${clip(shortenHome(`실행: ${preview.join(' · ')}`), 90)} · 전체 내용: 아래 (접혀 있으면 ctrl+o)`,
+      clip(shortenHome(`실행: ${preview.join(' · ')}`), 120),
     ];
   }
   return [
     clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${title} — 실행: ${preview.join(' · ')}`), 150),
     clip(shortenHome(`위험: ${reviewCard.risk.reasons.join(' / ') || '없음'}`), 150),
-    `${clip(shortenHome(`변경: ${reviewCard.sideEffects.value.join(', ') || '없음'}`), 90)} · 전체 내용: 아래 (접혀 있으면 ctrl+o)`,
+    clip(shortenHome(`변경: ${reviewCard.sideEffects.value.join(', ') || '없음'}`), 120),
   ];
 }
 
 export function formatElicitationPrompt(params: ApprovalTerminalCardParams): string {
-  const card = formatApprovalTerminalCard(params);
-  return [
-    ...formatApprovalHeadline(params),
-    '',
-    card,
-    '',
-    'Accept를 누르면 위 작업을 1회 실행합니다. Decline이나 취소를 누르면 실행하지 않습니다.',
-  ].join('\n');
+  const { planId, expiresAt, reviewCard } = params;
+  const lines: string[] = [...formatApprovalHeadline(params), ''];
+
+  // 명령 원문 (들여쓰기만 사용해 호스트 팝업의 박스선과 겹치지 않게 한다)
+  const cmdLines = shortenHome(reviewCard.commandPreview).split('\n');
+  lines.push(...cmdLines.map((l, idx) => (idx === 0 ? `  $ ${l}` : `    ${l}`)));
+  lines.push('');
+
+  if (reviewCard.summary) {
+    const { explanation, check } = reviewCard.summary;
+    const firstSentence = explanation?.split(/(?<=[.!?。]|요\.?)\s+/)[0] ?? '';
+    if (explanation && explanation !== firstSentence) {
+      lines.push(`AI 설명: ${shortenHome(explanation)}`);
+    }
+    if (check.status === 'mismatch') {
+      lines.push(`확인 필요: AI 설명과 실제 코드가 달라요 (${shortenHome(check.text)})`);
+    }
+  }
+
+  if (reviewCard.diff?.value) {
+    lines.push('Diff:');
+    lines.push(...reviewCard.diff.value.split('\n').map((l) => `  ${l}`));
+  }
+
+  if (reviewCard.rollback) {
+    lines.push(`롤백: ${reviewCard.rollback.value ? shortenHome(reviewCard.rollback.value) : '자동 롤백 불가'}`);
+  }
+
+  if (reviewCard.costEstimate) {
+    lines.push(`예상 비용: ${reviewCard.costEstimate.value ?? '산출 불가'}`);
+  }
+
+  if (reviewCard.details && reviewCard.details.length > 0) {
+    for (const sec of uiBlocksToSections(reviewCard.details)) {
+      if (sec.lines.length === 0) continue;
+      lines.push(`${sec.title}:`);
+      for (const raw of sec.lines) {
+        for (const sub of stripAnsi(raw).split('\n')) {
+          lines.push(`  ${sub}`);
+        }
+      }
+    }
+  }
+
+  const expiry = expiresAt.length >= 16 ? `${expiresAt.slice(11, 16)} UTC` : expiresAt;
+  lines.push('');
+  lines.push(`${planId} · 만료 ${expiry} · 승인 시 1회 실행`);
+
+  return lines.join('\n');
 }
 
 const SPARK_CHARS = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
@@ -467,7 +508,7 @@ function uiBlocksToSections(blocks: UiBlock[]): TerminalCardSection[] {
 
 export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): string {
   const parts: string[] = [];
-  parts.push(`### ${formatStatusTag(doc.status)} ${formatStatusSymbol(doc.status)} ${stripAnsi(doc.title)}`);
+  parts.push(`**${formatStatusTag(doc.status)} ${formatStatusSymbol(doc.status)} ${stripAnsi(doc.title)}**`);
 
   const metaParts: string[] = [];
   if (doc.subtitle) metaParts.push(`\`${stripAnsi(doc.subtitle)}\``);
@@ -490,7 +531,7 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
       case 'chart': {
         const unit = block.unit ? ` ${block.unit}` : '';
         const badge = block.unit ? ` [${block.unit}]` : ' [chart]';
-        parts.push(`#### ${stripAnsi(block.title)}${badge}`);
+        parts.push(`**${stripAnsi(block.title)}${badge}**`);
         for (const s of block.series) {
           if (s.values.length === 0) continue;
           const min = Math.min(...s.values);
@@ -508,7 +549,7 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
         break;
       }
       case 'kv': {
-        parts.push(`#### ${stripAnsi(block.title ?? '항목')}`);
+        parts.push(`**${stripAnsi(block.title ?? '항목')}**`);
         parts.push('| 항목 | 값 |');
         parts.push('| --- | --- |');
         for (const item of block.items) {
@@ -526,7 +567,7 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
         break;
       }
       case 'table': {
-        parts.push(`#### ${stripAnsi(block.title ?? '표')} [${block.rows.length} rows]`);
+        parts.push(`**${stripAnsi(block.title ?? '표')} [${block.rows.length} rows]**`);
         parts.push(`| ${block.columns.map(escapeMdCell).join(' | ')} |`);
         parts.push(`| ${block.columns.map(() => '---').join(' | ')} |`);
         for (const row of block.rows) {
@@ -537,14 +578,14 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
       case 'code': {
         const lang = block.language ?? 'text';
         const title = block.title ? `${stripAnsi(block.title)} [${lang}]` : `코드 / 로그 [${lang}]`;
-        parts.push(`#### ${title}`);
+        parts.push(`**${title}**`);
         parts.push(`\`\`\`${lang}`);
         parts.push(block.content.split('\n').slice(0, 40).map(stripAnsi).join('\n'));
         parts.push('```');
         break;
       }
       case 'diff': {
-        parts.push(`#### ${stripAnsi(block.title ?? '변경 사항 (Diff)')}`);
+        parts.push(`**${stripAnsi(block.title ?? '변경 사항 (Diff)')}**`);
         parts.push('```diff');
         parts.push(block.lines.map(stripAnsi).join('\n'));
         parts.push('```');
@@ -560,14 +601,14 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
         break;
       }
       case 'actions': {
-        parts.push(`#### ${stripAnsi(block.title ?? '실행 가능 액션')} [${block.buttons.length} actions]`);
+        parts.push(`**${stripAnsi(block.title ?? '실행 가능 액션')} [${block.buttons.length} actions]**`);
         for (const b of block.buttons) {
           parts.push(`- [${stripAnsi(b.label)}] (actionId: ${stripAnsi(b.id)})`);
         }
         break;
       }
       case 'form': {
-        parts.push(`#### ${stripAnsi(block.title ?? '입력 폼')} [form]`);
+        parts.push(`**${stripAnsi(block.title ?? '입력 폼')} [form]**`);
         for (const f of block.fields) {
           const req = f.required ? '*' : '';
           const kind = f.kind ?? 'text';
