@@ -184,7 +184,8 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
           const res = await mcpApp.callServerTool({
             name: 'submit_ui_action',
             arguments: {
-              componentId,
+              // universal-view처럼 여러 컴포넌트가 공유하는 UI는 실제 컴포넌트 id로 액션을 보낸다
+              componentId: data?.componentId || componentId,
               sessionId: data?.sessionId || `sess_${Date.now()}`,
               actionId,
               payload,

@@ -72,7 +72,11 @@ export interface ComponentDefinition<
   title: string;
   description: string;
   inputSchema: z.ZodType<TInput, z.ZodTypeDef, unknown>;
-  uiEntryPath: string;
+  /**
+   * 전용 React UI 번들(dist/index.html) 경로.
+   * 생략하면 GUI 호스트에서도 universal-view가 toUiDocument 결과와 승인 바를 렌더링한다 (빌드 불필요).
+   */
+  uiEntryPath?: string;
   /** UI 전용 리소스 CSP 허용 도메인 (기본 default-src 'none') */
   csp?: {
     connectDomains?: string[];

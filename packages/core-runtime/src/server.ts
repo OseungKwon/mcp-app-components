@@ -24,7 +24,7 @@ import {
 import { detectEnabledOverride, loadComponentsFromDisk, resolveEnabledComponents } from './component-loader.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
-import type { AnyComponentDefinition, HostCapabilities } from './types.js';
+import type { AnyComponentDefinition, FormatTextContext, HostCapabilities } from './types.js';
 import { parseUiDocument, UiDocumentInputSchema } from './ui-document.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -135,6 +135,20 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
   const vault = new SecretVault();
   const componentMap = new Map<string, AnyComponentDefinition>();
   const registeredHandles = new Map<string, { tool: RegisteredTool; resource: RegisteredResource }>();
+
+  // 전용 UI 번들이 없는 컴포넌트는 universal-view가 그리므로, toUiDocument 결과를 uiPayload.document에 실어 보낸다
+  const attachUniversalDocument = (
+    component: AnyComponentDefinition,
+    ctx: FormatTextContext<unknown, unknown>,
+    payload: unknown,
+  ): unknown => {
+    if (component.uiEntryPath || !component.toUiDocument) return payload;
+    const document = component.toUiDocument(ctx);
+    if (!document) return payload;
+    const base =
+      payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+    return { ...base, document };
+  };
 
   const runComponentTool = async (
     component: AnyComponentDefinition,
@@ -271,6 +285,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         capabilities,
         resourceUri,
         pendingPlan,
+        uiPayload: attachUniversalDocument(component, { sessionId, pendingPlan }, undefined),
       });
     }
 
@@ -283,9 +298,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           },
           uiPayload: prepared.normalized,
         };
-    const redactedPayload = component.redactOutput
-      ? component.redactOutput(result.uiPayload, vaultHandle)
-      : result.uiPayload;
+    const redactedPayload = attachUniversalDocument(
+      component,
+      { sessionId, summary: result.summary, uiPayload: result.uiPayload },
+      component.redactOutput ? component.redactOutput(result.uiPayload, vaultHandle) : result.uiPayload,
+    );
 
     sessionStore.save({
       componentId: component.id,
@@ -357,9 +374,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           },
           uiPayload: plan.normalized,
         };
-    const redactedPayload = component.redactOutput
-      ? component.redactOutput(result.uiPayload, vaultHandle)
-      : result.uiPayload;
+    const redactedPayload = attachUniversalDocument(
+      component,
+      { sessionId: plan.sessionId, summary: result.summary, uiPayload: result.uiPayload },
+      component.redactOutput ? component.redactOutput(result.uiPayload, vaultHandle) : result.uiPayload,
+    );
 
     sessionStore.save({
       componentId: component.id,
@@ -452,7 +471,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       { mimeType: RESOURCE_MIME_TYPE },
       async () => {
         const current = componentMap.get(component.id) ?? component;
-        const html = await readUiBundleOrFallback(current.uiEntryPath, current.title);
+        const html = await readUiBundleOrFallback(current.uiEntryPath ?? UNIVERSAL_UI_ENTRY_PATH, current.title);
         return {
           contents: [
             {
@@ -688,9 +707,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           },
         );
         nextSummary = res.summary;
-        nextUiPayload = component.redactOutput
-          ? component.redactOutput(res.uiPayload, vaultHandle)
-          : res.uiPayload;
+        nextUiPayload = attachUniversalDocument(
+          component,
+          { sessionId, summary: res.summary, uiPayload: res.uiPayload },
+          component.redactOutput ? component.redactOutput(res.uiPayload, vaultHandle) : res.uiPayload,
+        );
       }
 
       sessionStore.save({

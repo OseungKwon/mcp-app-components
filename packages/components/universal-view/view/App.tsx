@@ -1,5 +1,5 @@
-import type { UiChartSeries, UiDocument, UiFormBlock } from '@agent-ui/core-runtime/protocol';
-import { AlertBanner, DiffView, JsonTree, useAgentUiBridge } from '@agent-ui/ui-kit';
+import type { UiBlock, UiChartSeries, UiDocument, UiFormBlock } from '@agent-ui/core-runtime/protocol';
+import { AlertBanner, ApprovalBar, DiffView, JsonTree, useAgentUiBridge } from '@agent-ui/ui-kit';
 import React, { useState } from 'react';
 
 const SERIES_COLORS: Record<string, string> = {
@@ -224,51 +224,15 @@ function FormBlockView({
 }
 
 export default function App() {
-  const { data, busy, error, syncedMessage, submitAction } = useAgentUiBridge<unknown, { document?: UiDocument }>(
-    'universal',
-  );
+  const { data, busy, error, syncedMessage, submitAction, client, runAction } = useAgentUiBridge<
+    unknown,
+    { document?: UiDocument }
+  >('universal');
   const doc = data?.uiPayload?.document;
+  const pendingPlan = data?.pendingPlan;
+  const cardTitle = doc?.title ?? data?.componentId ?? '승인 카드';
 
-  if (!doc) {
-    return (
-      <div className="ui-shell">
-        <div className="ui-empty">
-          UI 문서(<code className="ui-mono">view</code>)를 기다리는 중입니다.
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="ui-shell">
-      <header className="ui-header">
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span className={statusBadgeClass(doc.status)}>{(doc.status ?? 'info').toUpperCase()}</span>
-            <h1 className="ui-title">{doc.title}</h1>
-          </div>
-          {doc.subtitle && <p className="ui-subtitle">{doc.subtitle}</p>}
-          {((doc.tags && doc.tags.length > 0) || (doc.meta && doc.meta.length > 0)) && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-              {doc.tags?.map((t, i) => (
-                <span key={`tag-${i}`} className="ui-badge">
-                  #{t.label}
-                </span>
-              ))}
-              {doc.meta?.map((m, i) => (
-                <span key={`meta-${i}`} className="ui-badge ui-badge-outline">
-                  <span style={{ color: 'var(--muted-foreground)' }}>{m.key}:</span> {m.value}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-        {syncedMessage && <span className="ui-badge ui-badge-info">{syncedMessage}</span>}
-      </header>
-
-      {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
-
-      {doc.blocks.map((block, idx) => {
+  const renderBlock = (block: UiBlock, idx: number | string): React.ReactNode => {
         switch (block.type) {
           case 'chart':
             return <SvgLineChart key={idx} title={block.title} unit={block.unit} series={block.series} />;
@@ -432,7 +396,86 @@ export default function App() {
               />
             );
         }
-      })}
+      };
+
+  // 전용 UI가 없는 커스텀 executor도 GUI에서 승인할 수 있도록 공통 승인 바와 details 블록을 그린다
+  const approval = pendingPlan ? (
+    <>
+      <ApprovalBar
+        planId={pendingPlan.planId}
+        planHash={pendingPlan.planHash}
+        expiresAt={pendingPlan.expiresAt}
+        reviewCard={pendingPlan.reviewCard}
+        busy={busy}
+        onApprove={(planId, planHash) => {
+          void runAction(async () => {
+            const next = await client.approvePlan(planId, planHash);
+            await client.sendMessage(`${cardTitle} 승인 후 1회 실행했습니다. 실행 결과를 확인하고 이어서 진행해줘.`);
+            return next;
+          });
+        }}
+        onCancel={(planId) => {
+          void runAction(async () => {
+            const next = await client.cancelPlan(planId);
+            await client.sendMessage(`${cardTitle} 실행을 취소했습니다.`);
+            return next;
+          });
+        }}
+      />
+      {pendingPlan.reviewCard.details?.map((block, idx) => renderBlock(block, `detail-${idx}`))}
+    </>
+  ) : null;
+
+  if (!doc) {
+    if (pendingPlan) {
+      return (
+        <div className="ui-shell">
+          {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
+          {approval}
+        </div>
+      );
+    }
+    return (
+      <div className="ui-shell">
+        <div className="ui-empty">
+          UI 문서(<code className="ui-mono">view</code>)를 기다리는 중입니다.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="ui-shell">
+      <header className="ui-header">
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className={statusBadgeClass(doc.status)}>{(doc.status ?? 'info').toUpperCase()}</span>
+            <h1 className="ui-title">{doc.title}</h1>
+          </div>
+          {doc.subtitle && <p className="ui-subtitle">{doc.subtitle}</p>}
+          {((doc.tags && doc.tags.length > 0) || (doc.meta && doc.meta.length > 0)) && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+              {doc.tags?.map((t, i) => (
+                <span key={`tag-${i}`} className="ui-badge">
+                  #{t.label}
+                </span>
+              ))}
+              {doc.meta?.map((m, i) => (
+                <span key={`meta-${i}`} className="ui-badge ui-badge-outline">
+                  <span style={{ color: 'var(--muted-foreground)' }}>{m.key}:</span> {m.value}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        {syncedMessage && <span className="ui-badge ui-badge-info">{syncedMessage}</span>}
+      </header>
+
+      {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
+
+      {approval}
+
+      {doc.blocks.map((block, idx) => renderBlock(block, idx))}
 
       {data?.lastAction && (
         <AlertBanner
