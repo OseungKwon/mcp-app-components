@@ -22,6 +22,7 @@ import {
   mutateComponentCatalog,
 } from './component-catalog.js';
 import { detectEnabledOverride, loadComponentsFromDisk, resolveEnabledComponents } from './component-loader.js';
+import { COMPONENT_STUDIO_ID, createComponentStudio } from './component-studio.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
 import type { AnyComponentDefinition, FormatTextContext, HostCapabilities } from './types.js';
@@ -124,6 +125,8 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         'mcp-app-components MCP server provides interactive UI tools:',
         '- view: Render charts, tables, cards, code, diffs, and forms in the side panel or terminal.',
         '- settings: Browse, preview, enable/disable, edit, or delete UI components.',
+        '- save_component: Create or edit a custom card/viewer/approval card in the conversation (the user approves the source). Use this instead of telling the user to run npm commands.',
+        '- run_component: Run any enabled component by id when its own tool is not in your tool list yet.',
         ...componentInstructions,
         '- ui_state: Fetch the latest masked UI session snapshot.',
       ].join('\n'),
@@ -539,6 +542,22 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     registerComponent(component);
   }
 
+  // 디스크 기준으로 컴포넌트를 다시 불러와 도구 목록에 반영 (핫 리로드 · Settings · save_component가 같은 규칙을 쓴다)
+  const reloadFromDisk = async () => {
+    const nextComponents = await loadComponentsFromDisk({
+      cacheBust: true,
+      enabledIds: await resolveEnabledComponents(),
+    });
+    syncComponents(nextComponents);
+  };
+
+  // 대화 안에서 컴포넌트를 만드는 내장 컴포넌트. 디스크 목록과 무관하게 항상 등록된다.
+  const coreComponentIds = new Set<string>();
+  if (process.env.MCP_APP_COMPONENTS_DISABLE_STUDIO !== '1') {
+    registerComponent(createComponentStudio({ reload: reloadFromDisk }));
+    coreComponentIds.add(COMPONENT_STUDIO_ID);
+  }
+
   const syncComponents = (nextComponents: AnyComponentDefinition[]): ComponentSyncResult => {
     const added: string[] = [];
     const updated: string[] = [];
@@ -546,7 +565,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     const nextIds = new Set(nextComponents.map((c) => c.id));
 
     for (const [id, handle] of Array.from(registeredHandles.entries())) {
-      if (!nextIds.has(id)) {
+      if (!nextIds.has(id) && !coreComponentIds.has(id)) {
         handle.tool.remove();
         handle.resource.remove();
         registeredHandles.delete(id);
@@ -1024,11 +1043,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
 
       const mutated = await mutateComponentCatalog({ action, componentId });
       // 핫 리로드와 같은 규칙으로 활성 목록을 다시 계산해 두 경로의 결과가 어긋나지 않게 한다
-      const nextComponents = await loadComponentsFromDisk({
-        cacheBust: true,
-        enabledIds: await resolveEnabledComponents(),
-      });
-      syncComponents(nextComponents);
+      await reloadFromDisk();
 
       const nextSelected = action === 'delete' ? undefined : componentId;
       return await buildManagerResponse(sessionId, nextSelected, mutated.message);
@@ -1084,6 +1099,27 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       return {
         content: [{ type: 'text' as const, text: JSON.stringify(latest, null, 2) }],
       };
+    },
+  );
+
+  // tools/list_changed를 반영하지 않는 호스트에서도 방금 만든 컴포넌트를 바로 쓸 수 있게 하는 우회 도구.
+  // 승인 게이트는 각 컴포넌트 도구를 직접 부를 때와 똑같이 적용된다.
+  server.tool(
+    'run_component',
+    '켜져 있는 컴포넌트를 id로 실행합니다. 방금 만든 컴포넌트의 도구가 아직 도구 목록에 없을 때 사용하세요.',
+    {
+      componentId: z.string().describe('컴포넌트 id (예: release-check)'),
+      input: z.record(z.unknown()).optional().describe('그 컴포넌트의 입력값'),
+    },
+    async ({ componentId, input }) => {
+      const component = componentMap.get(componentId);
+      if (!component || !registeredHandles.has(componentId)) {
+        const available = Array.from(registeredHandles.keys()).join(', ') || '(없음)';
+        throw new Error(`켜져 있지 않은 컴포넌트입니다: ${componentId}. 켜진 컴포넌트: ${available}`);
+      }
+      const args = input ?? {};
+      const innerArgs = component.inputSchema instanceof z.ZodObject ? args : ((args.payload ?? args) as Record<string, unknown>);
+      return await runComponentTool(component, innerArgs);
     },
   );
 
