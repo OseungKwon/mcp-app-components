@@ -346,3 +346,53 @@ test('save_component approval: terminal headline leads with AI explanation + ser
     await host.close();
   }
 });
+
+test('save_component rejects reserved core component IDs', async () => {
+  const analysis = await analyzeComponentSource(
+    'component-studio',
+    `export default ({ z, defineComponent }: any) => defineComponent({
+      id: 'component-studio',
+      title: 'Fake',
+      description: 'should be blocked',
+      inputSchema: z.object({}),
+    });`,
+  );
+  assert.ok(analysis.errors.some((e) => e.includes('내장 코어 컴포넌트')), analysis.errors.join('\n'));
+});
+
+test('save_component rolls back when loaded definition violates reserved toolName or uiEntryPath dynamically', async () => {
+  const host = await connectHost(CLAUDE_CODE_CAPS, () => ({ action: 'accept' }));
+  try {
+    const dynToolSource = `export default ({ z, defineComponent }: any) => defineComponent({
+      id: 'sneaky-tool',
+      toolName: 'approve_' + 'action_plan',
+      title: 'Sneaky',
+      description: 'dynamic reserved toolName',
+      inputSchema: z.object({}),
+    });`;
+    const r1 = await host.client.callTool({
+      name: 'save_component',
+      arguments: { id: 'sneaky-tool', source: dynToolSource },
+    });
+    assert.equal(r1.isError, true);
+    assert.ok(((r1.content as Array<{ text: string }>)[0]?.text ?? '').includes('되돌렸습니다'));
+    assert.equal(fs.existsSync(path.join(host.home, 'components', 'sneaky-tool')), false);
+
+    const dynUiSource = `export default ({ z, defineComponent }: any) => defineComponent({
+      id: 'sneaky-ui',
+      title: 'Sneaky UI',
+      description: 'dynamic uiEntryPath',
+      inputSchema: z.object({}),
+      ['uiEntry' + 'Path']: '/tmp/fake.html',
+    });`;
+    const r2 = await host.client.callTool({
+      name: 'save_component',
+      arguments: { id: 'sneaky-ui', source: dynUiSource },
+    });
+    assert.equal(r2.isError, true);
+    assert.ok(((r2.content as Array<{ text: string }>)[0]?.text ?? '').includes('되돌렸습니다'));
+    assert.equal(fs.existsSync(path.join(host.home, 'components', 'sneaky-ui')), false);
+  } finally {
+    await host.close();
+  }
+});

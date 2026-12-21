@@ -237,7 +237,7 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
             mcpApp
               .sendMessage({ role: 'user', content: [{ type: 'text', text }] })
               .then((res) => setSyncedMessage(res.isError ? '결과를 대화에 넘기지 못함' : '결과를 대화에 넘김'))
-              .catch(() => setSyncedMessage('결과를 대화에 넘김'));
+              .catch(() => setSyncedMessage('결과를 대화에 넘기지 못함'));
             return true;
           }
         }

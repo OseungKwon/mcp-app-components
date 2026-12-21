@@ -7,6 +7,7 @@ import {
   detectEnabledOverride,
   discoverAllComponentManifests,
   importComponentManifest,
+  invalidateManifestCache,
   resolveComponentDirs,
   resolveUserHome,
 } from './component-loader.js';
@@ -36,6 +37,13 @@ export const RESERVED_TOOL_NAMES = new Set([
   COMPONENT_STUDIO_TOOL,
   'change_component',
   'run_component',
+]);
+
+export const RESERVED_COMPONENT_IDS = new Set([
+  COMPONENT_STUDIO_ID,
+  'component-switch',
+  'universal-view',
+  'component-manager',
 ]);
 
 const ID_PATTERN = /^[a-z][a-z0-9-]{1,40}$/;
@@ -186,6 +194,9 @@ export async function analyzeComponentSource(id: string, source: string): Promis
     errors.push(`컴포넌트 정의에 id: '${id}' 가 없습니다.`);
   } else if (idMatch[2] !== id) {
     errors.push(`정의의 id('${idMatch[2]}')가 요청한 id('${id}')와 다릅니다. 폴더 이름과 같아야 합니다.`);
+  }
+  if (RESERVED_COMPONENT_IDS.has(id)) {
+    errors.push(`컴포넌트 id '${id}'는 내장 코어 컴포넌트와 겹쳐 쓸 수 없습니다.`);
   }
 
   if (/\buiEntryPath\s*:/.test(source)) {
@@ -499,6 +510,7 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
       await fsp.rename(tmpPath, normalized.targetPath);
 
       const rollback = async () => {
+        invalidateManifestCache(normalized.targetPath);
         if (normalized.previousSource !== null) {
           await fsp.writeFile(normalized.targetPath, normalized.previousSource, 'utf-8');
         } else {
@@ -512,6 +524,13 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
         loaded = await importComponentManifest({ manifestPath: normalized.targetPath, mtimeMs: stat.mtimeMs });
         if (!loaded) throw new Error('default export가 컴포넌트 정의(id 포함)를 돌려주지 않았습니다.');
         if (loaded.id !== normalized.id) throw new Error(`정의의 id(${loaded.id})가 ${normalized.id}와 다릅니다.`);
+        if (loaded.uiEntryPath) {
+          throw new Error('uiEntryPath(전용 React UI)는 대화로 만들 수 없습니다. toUiDocument 블록을 쓰세요.');
+        }
+        const effectiveToolName = loaded.toolName ?? loaded.id.replace(/-/g, '_');
+        if (RESERVED_TOOL_NAMES.has(effectiveToolName)) {
+          throw new Error(`도구 이름 ${effectiveToolName}은 내장 도구와 겹쳐 쓸 수 없습니다.`);
+        }
         if (!loaded.inputSchema || typeof (loaded.inputSchema as { parse?: unknown }).parse !== 'function') {
           throw new Error('inputSchema가 zod 스키마가 아닙니다. kit의 z로 만드세요.');
         }

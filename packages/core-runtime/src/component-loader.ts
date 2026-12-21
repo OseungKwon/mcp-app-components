@@ -280,6 +280,10 @@ export async function discoverAllComponentManifests(
 // 내용이 그대로인 파일을 Settings · 핫 리로드 때마다 다시 불러오면 메모리가 계속 늘어난다.
 const manifestCache = new Map<string, { mtimeMs: number; definition: AnyComponentDefinition | null }>();
 
+export function invalidateManifestCache(manifestPath: string): void {
+  manifestCache.delete(manifestPath);
+}
+
 export async function importComponentManifest(
   item: Pick<DiscoveredManifest, 'manifestPath' | 'mtimeMs'>,
   options?: { cacheBust?: boolean },

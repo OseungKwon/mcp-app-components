@@ -50,7 +50,14 @@ async function readEnabled() {
 async function writeEnabled(enabled) {
   const uniqueSorted = Array.from(new Set(enabled)).sort((a, b) => a.localeCompare(b));
   await fs.mkdir(path.dirname(configPath), { recursive: true });
-  await fs.writeFile(configPath, JSON.stringify({ enabled: uniqueSorted }, null, 2) + '\n', 'utf-8');
+  let rest = {};
+  try {
+    const parsed = JSON.parse(await fs.readFile(configPath, 'utf-8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) rest = parsed;
+  } catch {
+    // 없거나 깨진 파일이면 새로 만든다
+  }
+  await fs.writeFile(configPath, JSON.stringify({ ...rest, enabled: uniqueSorted }, null, 2) + '\n', 'utf-8');
   return uniqueSorted;
 }
 

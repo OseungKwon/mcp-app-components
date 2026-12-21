@@ -57,6 +57,10 @@ export function ApprovalBar({
   const [open, setOpen] = useState(true);
   const [folded, setFolded] = useState(false);
   React.useLayoutEffect(() => {
+    setOpen(true);
+    setFolded(false);
+  }, [planId]);
+  React.useLayoutEffect(() => {
     if (fullscreen) {
       setOpen(true);
       return;
@@ -65,7 +69,7 @@ export function ApprovalBar({
       setOpen(false);
       setFolded(true);
     }
-  }, [fullscreen, maxHeight]);
+  }, [fullscreen, maxHeight, planId]);
   const reasons = reviewCard.risk.reasons;
   const shownReasons = open ? reasons : reasons.slice(0, 3);
   const riskColor =

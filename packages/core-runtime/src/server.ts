@@ -595,6 +595,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
     }
 
     for (const comp of nextComponents) {
+      if (coreComponentIds.has(comp.id)) continue;
       const existed = registeredHandles.has(comp.id);
       registerComponent(comp);
       if (existed) updated.push(comp.id);

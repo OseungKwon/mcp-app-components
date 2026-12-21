@@ -111,7 +111,7 @@ export function createComponentSwitch(deps: ComponentSwitchDeps): AnyComponentDe
         if (!enabled) throw new Error(`${id}는 이미 꺼져 있습니다.`);
       }
       if (input.action === 'delete') {
-        if (target.source === 'builtin' || BUILTIN_PRESET_IDS.has(id)) {
+        if (target.source === 'builtin' || (BUILTIN_PRESET_IDS.has(id) && target.source !== 'user')) {
           throw new Error(`${id}는 내장 컴포넌트라 지울 수 없습니다. 끄기(disable)를 쓰세요.`);
         }
         if (target.source === 'path') {

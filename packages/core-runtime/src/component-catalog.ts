@@ -311,11 +311,11 @@ export async function mutateComponentCatalog(params: {
   }
 
   // delete
-  if (BUILTIN_PRESET_IDS.has(id)) {
-    throw new Error(`내장 프리셋(${id})은 삭제할 수 없습니다. 비활성화(disable)를 사용하세요.`);
-  }
   if (!target) {
     throw new Error(`존재하지 않는 컴포넌트입니다: ${id}`);
+  }
+  if (target.source === 'builtin' || (BUILTIN_PRESET_IDS.has(id) && target.source !== 'user')) {
+    throw new Error(`내장 프리셋(${id})은 삭제할 수 없습니다. 비활성화(disable)를 사용하세요.`);
   }
   if (target.source === 'path') {
     // MCP_APP_COMPONENTS_PATH는 프로젝트 · 팀 공유 폴더일 수 있으므로 Settings에서 지우지 않는다

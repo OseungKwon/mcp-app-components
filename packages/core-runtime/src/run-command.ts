@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 
 export interface RunCommandOptions {
   cwd?: string;
@@ -25,20 +26,24 @@ export interface RunCommandResult {
 }
 
 function createCollector(maxChars: number) {
+  const decoder = new StringDecoder('utf8');
   let text = '';
   let dropped = 0;
+  const append = (str: string) => {
+    const room = maxChars - text.length;
+    if (room >= str.length) {
+      text += str;
+    } else {
+      if (room > 0) text += str.slice(0, room);
+      dropped += str.length - Math.max(room, 0);
+    }
+  };
   return {
     push(chunk: Buffer) {
-      const str = chunk.toString('utf-8');
-      const room = maxChars - text.length;
-      if (room >= str.length) {
-        text += str;
-      } else {
-        if (room > 0) text += str.slice(0, room);
-        dropped += str.length - Math.max(room, 0);
-      }
+      append(decoder.write(chunk));
     },
     result(): { text: string; truncated: boolean } {
+      append(decoder.end());
       return dropped > 0
         ? { text: `${text}\n\n... (${dropped} chars truncated)`, truncated: true }
         : { text, truncated: false };
