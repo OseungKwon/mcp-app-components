@@ -301,7 +301,7 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
       const risk: RiskSummary = {
         level: overridesBuiltin ? 'critical' : highRisk ? 'high' : 'medium',
         reasons: [
-          '에이전트가 작성한 코드가 승인 후 MCP 서버 권한으로 실행됩니다. 아래 소스를 확인하세요.',
+          '승인하면 에이전트가 쓴 코드가 서버 권한으로 실행됨',
           ...(overridesBuiltin ? [`같은 id의 내장 컴포넌트(${input.id})를 덮어씁니다.`] : []),
           ...analysis.capabilities.map((label) => `사용: ${label}`),
           ...analysis.warnings,

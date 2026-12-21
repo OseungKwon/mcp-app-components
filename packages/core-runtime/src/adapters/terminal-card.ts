@@ -179,9 +179,33 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
   });
 }
 
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+const shortenHome = (text: string) => {
+  const home = process.env.HOME;
+  return home && home.length > 1 ? text.split(home).join('~') : text;
+};
+
+/**
+ * 승인 프롬프트 맨 위에 올 3줄 요약.
+ * Claude Code 2.1.353은 Elicitation 메시지를 창 크기와 상관없이 앞 3줄만 보여 주고 나머지를 접는다.
+ * 그래서 무엇을 실행하는지 · 왜 위험한지 · 무엇이 바뀌는지(+ 전체 내용 보는 법)를 앞 3줄 안에 넣는다.
+ */
+export function formatApprovalHeadline(params: Pick<ApprovalTerminalCardParams, 'title' | 'reviewCard'>): string[] {
+  const { title, reviewCard } = params;
+  const preview = reviewCard.commandPreview.split('\n').map((l) => l.trim()).filter(Boolean);
+  return [
+    clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${title} — 실행: ${preview.join(' · ')}`), 150),
+    clip(shortenHome(`위험: ${reviewCard.risk.reasons.join(' / ') || '없음'}`), 150),
+    `${clip(shortenHome(`변경: ${reviewCard.sideEffects.value.join(', ') || '없음'}`), 90)} · 전체 내용: 아래 (접혀 있으면 ctrl+o)`,
+  ];
+}
+
 export function formatElicitationPrompt(params: ApprovalTerminalCardParams): string {
   const card = formatApprovalTerminalCard(params);
   return [
+    ...formatApprovalHeadline(params),
+    '',
     card,
     '',
     '위 작업을 1회 실행하려면 승인(confirm=true)을 선택하세요. 거절하거나 취소하면 작업이 즉시 중단됩니다.',

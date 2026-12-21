@@ -204,3 +204,23 @@ test('formatApprovalTerminalCard renders custom reviewCard.details blocks for te
     assert.ok(text.includes('web-alb'));
   }
 });
+
+test('elicitation prompt puts what runs, why it is risky and what changes in the first 3 lines (Claude Code shows only 3)', async () => {
+  const { formatElicitationPrompt } = await import('./adapters/terminal-card.js');
+  const text = formatElicitationPrompt({
+    title: 'Deploy Card',
+    planId: 'plan_1',
+    planHash: 'hmac-sha256:abc',
+    expiresAt: '2026-12-21T00:00:00.000Z',
+    reviewCard: {
+      commandPreview: 'helm upgrade api ./chart\n--namespace prod',
+      sideEffects: { value: ['api 재배포'], provenance: 'derived' },
+      risk: { level: 'high', reasons: ['운영 환경'] },
+    },
+  });
+  const firstFour = text.split('\n').slice(0, 3).join('\n');
+  assert.ok(firstFour.includes('[HIGH] Deploy Card — 실행: helm upgrade api ./chart · --namespace prod'));
+  assert.ok(firstFour.includes('위험: 운영 환경'));
+  assert.ok(firstFour.includes('변경: api 재배포'));
+  assert.ok(text.includes('계획 ID'), '전체 카드는 그 아래에 그대로 있다');
+});
