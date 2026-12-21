@@ -246,13 +246,12 @@ test('E2E CLI host with MCP Elicitation: accept (confirm=true) executes plan in 
   }
 });
 
-test('E2E CLI host with MCP Elicitation: decline or confirm=false cancels plan safely', async () => {
+test('E2E CLI host with MCP Elicitation: decline cancels plan safely', async () => {
   const pair = await connectTestPair({
     elicitation: { form: {} },
   });
   pair.client.setRequestHandler(ElicitRequestSchema, async () => ({
-    action: 'accept',
-    content: { confirm: false, reason: '대상 리소스 재확인 필요' },
+    action: 'decline',
   }));
 
   try {
@@ -267,7 +266,7 @@ test('E2E CLI host with MCP Elicitation: decline or confirm=false cancels plan s
 
     const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
     assert.ok(text.includes('[CANCELLED] command-reviewer · 실행 취소됨'));
-    assert.ok(text.includes('대상 리소스 재확인 필요'));
+    assert.ok(text.includes('거절했습니다'));
     assert.equal((res.structuredContent as { status: string }).status, 'cancelled');
 
     const stateRes = await pair.client.callTool({

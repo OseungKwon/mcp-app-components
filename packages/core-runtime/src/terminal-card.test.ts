@@ -81,7 +81,7 @@ test('formatApprovalTerminalCard includes provenance badges, diff, rollback, and
       risk: { level: 'high', reasons: ['주의'] },
     },
   });
-  assert.ok(prompt.includes('confirm=true'));
+  assert.ok(prompt.includes('Accept를 누르면 위 작업을 1회 실행합니다'));
 });
 
 test('renderUiDocumentCard formats chart sparklines, kv masking, table, code, diff, and callout', () => {

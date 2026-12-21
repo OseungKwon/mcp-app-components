@@ -27,12 +27,15 @@ const caps = { supportsUi: false, supportsElicitation: true } as never;
 
 test('terminal approval waits until the plan expires, not the SDK default 60 seconds', async () => {
   let seen: number | undefined;
-  const server = fakeServer(async (_p, options) => {
+  let schema: unknown;
+  const server = fakeServer(async (p, options) => {
     seen = options?.timeout;
-    return { action: 'accept', content: { confirm: true } };
+    schema = (p as { requestedSchema: unknown }).requestedSchema;
+    return { action: 'accept' };
   });
   const res = await tryResolveApprovalInTerminal({ server, capabilities: caps, componentId: 'c', title: 't', sessionId: 's', pendingPlan: plan(10 * 60_000) });
-  assert.equal(res.outcome, 'approve');
+  assert.equal(res.outcome, 'approve', 'Accept만으로 승인돼야 한다');
+  assert.deepEqual(schema, { type: 'object', properties: {} }, '호스트마다 그리는 방식이 다른 입력 항목을 두지 않는다');
   assert.ok(seen !== undefined && seen > 9 * 60_000, `timeout은 만료까지 남은 시간이어야 한다 (받은 값: ${seen})`);
 });
 

@@ -208,7 +208,7 @@ export function formatElicitationPrompt(params: ApprovalTerminalCardParams): str
     '',
     card,
     '',
-    '위 작업을 1회 실행하려면 승인(confirm=true)을 선택하세요. 거절하거나 취소하면 작업이 즉시 중단됩니다.',
+    'Accept를 누르면 위 작업을 1회 실행합니다. Decline이나 취소를 누르면 실행하지 않습니다.',
   ].join('\n');
 }
 

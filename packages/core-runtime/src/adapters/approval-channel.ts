@@ -67,44 +67,28 @@ export async function tryResolveApprovalInTerminal(params: {
   const timeout = Math.max(1_000, Date.parse(pendingPlan.expiresAt) - Date.now());
 
   try {
-    const elicitation = await server.server.elicitInput({
-      mode: 'form',
-      message: promptMessage,
-      requestedSchema: {
-        type: 'object',
-        properties: {
-          confirm: {
-            type: 'boolean',
-            title: '위 명령을 1회 실행 승인합니다',
-            description:
-              '승인(true)을 선택해 제출하면 계획이 1회 실행됩니다. 선택하지 않거나 취소하면 실행되지 않습니다.',
-            default: false,
-          },
-          reason: {
-            type: 'string',
-            title: '메모 / 취소 사유 (선택)',
-            description: '취소하거나 거절할 때 사유를 남길 수 있습니다.',
-          },
-        },
-        required: ['confirm'],
+    // 입력 항목을 두지 않는다. 확인 체크 같은 항목은 호스트마다 그리는 방식(스페이스 토글 · 체크박스 · 드롭다운)이 달라
+    // 사용법을 알 수 없다. 모든 호스트가 똑같이 주는 Accept · Decline · 취소만 쓴다: Accept = 승인, 나머지 = 실행 안 함.
+    const elicitation = await server.server.elicitInput(
+      {
+        mode: 'form',
+        message: promptMessage,
+        requestedSchema: { type: 'object', properties: {} },
       },
-    }, { timeout });
+      { timeout },
+    );
 
-    const formContent = (elicitation.content ?? {}) as { confirm?: boolean; reason?: string };
-    if (elicitation.action === 'accept' && formContent.confirm === true) {
+    if (elicitation.action === 'accept') {
       return { outcome: 'approve', planId: pendingPlan.planId, planHash: pendingPlan.planHash };
     }
-
-    const cancelReason =
-      typeof formContent.reason === 'string' && formContent.reason.trim().length > 0
-        ? formContent.reason.trim()
-        : elicitation.action === 'decline'
+    return {
+      outcome: 'cancel',
+      planId: pendingPlan.planId,
+      reason:
+        elicitation.action === 'decline'
           ? '사용자가 터미널 승인 프롬프트를 거절했습니다.'
-          : elicitation.action === 'cancel'
-            ? '사용자가 터미널 승인 프롬프트를 취소했습니다.'
-            : '실행 승인(confirm=true)이 선택되지 않아 취소되었습니다.';
-
-    return { outcome: 'cancel', planId: pendingPlan.planId, reason: cancelReason };
+          : '사용자가 터미널 승인 프롬프트를 취소했습니다.',
+    };
   } catch (err) {
     if (err instanceof McpError && err.code === ErrorCode.RequestTimeout) {
       // 승인 창이 열린 채 계획이 만료됐다. UI 없는 호스트에는 다른 승인 경로가 없으므로 대기로 두지 않고 끝낸다.
