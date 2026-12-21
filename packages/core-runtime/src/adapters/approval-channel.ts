@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { PendingPlanPayload } from '../protocol.js';
 import type { HostCapabilities } from '../types.js';
 import { tryRequestTerminalOverlay } from './overlay-ipc-client.js';
@@ -61,6 +62,10 @@ export async function tryResolveApprovalInTerminal(params: {
     reviewCard: pendingPlan.reviewCard,
   });
 
+  // SDK 기본 요청 시간 제한(60초)을 그대로 쓰면, 사람이 소스를 읽는 사이 서버가 먼저 포기하고
+  // 그 뒤에 누른 승인은 버려진다. 승인 계획이 유효한 동안(만료 시각까지) 기다린다.
+  const timeout = Math.max(1_000, Date.parse(pendingPlan.expiresAt) - Date.now());
+
   try {
     const elicitation = await server.server.elicitInput({
       mode: 'form',
@@ -83,7 +88,7 @@ export async function tryResolveApprovalInTerminal(params: {
         },
         required: ['confirm'],
       },
-    });
+    }, { timeout });
 
     const formContent = (elicitation.content ?? {}) as { confirm?: boolean; reason?: string };
     if (elicitation.action === 'accept' && formContent.confirm === true) {
@@ -100,8 +105,16 @@ export async function tryResolveApprovalInTerminal(params: {
             : '실행 승인(confirm=true)이 선택되지 않아 취소되었습니다.';
 
     return { outcome: 'cancel', planId: pendingPlan.planId, reason: cancelReason };
-  } catch {
-    // 호스트가 elicitation 호출을 거부하거나 오류/타임아웃이 발생하면 pending 유지 + 터미널 카드 폴백
+  } catch (err) {
+    if (err instanceof McpError && err.code === ErrorCode.RequestTimeout) {
+      // 승인 창이 열린 채 계획이 만료됐다. UI 없는 호스트에는 다른 승인 경로가 없으므로 대기로 두지 않고 끝낸다.
+      return {
+        outcome: 'cancel',
+        planId: pendingPlan.planId,
+        reason: '승인 창이 열린 채 승인 유효 시간이 지나 실행하지 않았습니다. 필요하면 다시 요청하세요.',
+      };
+    }
+    // 호스트가 elicitation 호출을 거부하거나 오류가 나면 pending 유지 + 터미널 카드 폴백
     return { outcome: 'pending' };
   }
 }
