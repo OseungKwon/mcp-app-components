@@ -38,6 +38,8 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
   const [mode, setMode] = useState<TransportMode>('standalone');
   const [data, setData] = useState<AgentUiEnvelope<TSummary, TUiPayload> | null>(null);
   const [mcpApp, setMcpApp] = useState<App | null>(null);
+  // 호스트가 알려 주는 표시 방식. 인라인 카드는 호스트가 높이를 제한하므로 넓은 화면(fullscreen)을 지원하면 열 수 있게 한다.
+  const [display, setDisplay] = useState<{ mode: string; canFullscreen: boolean }>({ mode: 'inline', canFullscreen: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
@@ -53,6 +55,13 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
       if (!ctx) return;
       if (ctx.theme) applyDocumentTheme(ctx.theme);
       if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+      const c = ctx as { displayMode?: string; availableDisplayModes?: string[] };
+      if (c.displayMode || c.availableDisplayModes) {
+        setDisplay((prev) => ({
+          mode: c.displayMode ?? prev.mode,
+          canFullscreen: c.availableDisplayModes ? c.availableDisplayModes.includes('fullscreen') : prev.canFullscreen,
+        }));
+      }
     };
 
     app.ontoolresult = (result) => {
@@ -252,8 +261,21 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
     await runAction(() => client.submitAction(actionId, payload, note), syncText);
   };
 
+  // 클릭 핸들러 안에서 불러야 한다 (호스트는 사용자 입력 없이 온 요청을 거절할 수 있음)
+  const toggleFullscreen = async () => {
+    if (mode !== 'mcp-apps' || !mcpApp) return;
+    try {
+      const res = await mcpApp.requestDisplayMode({ mode: display.mode === 'fullscreen' ? 'inline' : 'fullscreen' });
+      setDisplay((prev) => ({ ...prev, mode: res.mode }));
+    } catch {
+      // 지원하지 않거나 거절하면 지금 표시 방식을 유지한다
+    }
+  };
+
   return {
     mode,
+    display,
+    toggleFullscreen,
     data,
     busy,
     error,

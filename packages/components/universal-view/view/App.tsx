@@ -224,7 +224,7 @@ function FormBlockView({
 }
 
 export default function App() {
-  const { data, busy, error, syncedMessage, submitAction, client, runAction } = useAgentUiBridge<
+  const { data, busy, error, syncedMessage, submitAction, client, runAction, display, toggleFullscreen } = useAgentUiBridge<
     unknown,
     { document?: UiDocument }
   >('universal');
@@ -407,6 +407,8 @@ export default function App() {
         expiresAt={pendingPlan.expiresAt}
         reviewCard={pendingPlan.reviewCard}
         busy={busy}
+        fullscreen={display.mode === 'fullscreen'}
+        onToggleFullscreen={display.canFullscreen ? () => void toggleFullscreen() : undefined}
         onApprove={(planId, planHash) => {
           void runAction(async () => {
             const next = await client.approvePlan(planId, planHash);
@@ -427,8 +429,9 @@ export default function App() {
             return next;
           });
         }}
-      />
-      {pendingPlan.reviewCard.details?.map((block, idx) => renderBlock(block, `detail-${idx}`))}
+      >
+        {pendingPlan.reviewCard.details?.map((block, idx) => renderBlock(block, `detail-${idx}`))}
+      </ApprovalBar>
     </>
   ) : null;
 

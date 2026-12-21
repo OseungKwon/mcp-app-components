@@ -65,6 +65,8 @@ export default function App() {
     syncedMessage,
     client,
     runAction,
+    display,
+    toggleFullscreen,
   } = useAgentUiBridge<CommandSummary, CommandUiPayload>('command-reviewer');
 
   const payload = data?.uiPayload;
@@ -160,6 +162,8 @@ export default function App() {
           expiresAt={pendingPlan.expiresAt}
           reviewCard={pendingPlan.reviewCard}
           busy={busy}
+          fullscreen={display.mode === 'fullscreen'}
+          onToggleFullscreen={display.canFullscreen ? () => void toggleFullscreen() : undefined}
           onApprove={(planId, planHash) => {
             void runAction(async () => {
               const next = await client.approvePlan(planId, planHash);
