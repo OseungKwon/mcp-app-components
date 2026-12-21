@@ -73,7 +73,16 @@ React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바
 
 ### 빠른 시작 (`npx` / MCP 호스트 등록)
 
-**Antigravity · Claude Desktop · Cursor · VS Code (`mcp_config.json` / `mcp.json`)**
+**Antigravity**
+
+- **MCP 서버만 연결**: 아래 `mcp_config.json` 스니펫을 그대로 추가합니다.
+- **플러그인으로 연결 (MCP 서버 + 자동 UI 라우팅 규칙 + 스킬)**:
+  ```bash
+  npx -y mcp-app-components@latest install antigravity
+  ```
+  그다음 **Customizations / Plugins**에서 **`mcp-app-components`**를 활성화합니다(바로 보이지 않으면 Antigravity 앱 재시작). `/mcp-app-component` 스킬이나 `view`, `save_component`, `settings` 등의 도구를 바로 호출할 수 있습니다.
+
+**Claude Desktop · Cursor · VS Code (`mcp.json` / `mcp_config.json`)**
 
 ```json
 {

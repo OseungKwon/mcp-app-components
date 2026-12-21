@@ -73,7 +73,16 @@ Published on **npm** (`mcp-app-components`) and the **Official MCP Registry** (`
 
 ### Quick start (`npx` / MCP hosts)
 
-**Antigravity · Claude Desktop · Cursor · VS Code (`mcp_config.json` / `mcp.json`)**
+**Antigravity**
+
+- **MCP server only**: add the `mcp_config.json` snippet below (same as other MCP hosts).
+- **Plugin (MCP server + auto UI routing rules + skill)**:
+  ```bash
+  npx -y mcp-app-components@latest install antigravity
+  ```
+  Then enable **`mcp-app-components`** in **Customizations / Plugins** (restart Antigravity if it does not appear immediately). You can invoke it via `/mcp-app-component` or call `view`, `save_component`, `settings`, etc. directly.
+
+**Claude Desktop · Cursor · VS Code (`mcp.json` / `mcp_config.json`)**
 
 ```json
 {

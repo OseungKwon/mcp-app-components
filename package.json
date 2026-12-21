@@ -1,7 +1,7 @@
 {
   "name": "mcp-app-components",
   "mcpName": "io.github.OseungKwon/mcp-app-components",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Interactive MCP Apps UI components & runtime with 24-bit TUI fallback and approval gates",
   "license": "MIT",
   "type": "module",
@@ -15,6 +15,7 @@
     "packages/components/component-manager/dist/index.html",
     "packages/components/command-reviewer/dist/index.html",
     "packages/components/command-reviewer/dist-server/",
+    "plugins/antigravity/",
     "skills/",
     "README.md",
     "README.ko.md",
