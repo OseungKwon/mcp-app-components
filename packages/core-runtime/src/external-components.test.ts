@@ -260,3 +260,27 @@ test('create:component --dir scaffolds build-less presenter and executor manifes
     t.cleanup();
   }
 });
+
+test('editing an external .ts or .mjs manifest is picked up on the next (cache-busted) load', async () => {
+  const t = makeTempLayout();
+  t.write(t.userDir, 'hello-card', 'manifest.ts', HELLO_TS);
+  t.write(t.userDir, 'echo-runner', 'manifest.mjs', RUNNER_MJS('v1'));
+  try {
+    await withEnv({ MCP_APP_COMPONENTS_HOME: t.home, MCP_APP_COMPONENTS_PATH: undefined }, async () => {
+      const ids = ['hello-card', 'echo-runner'];
+      const first = await loadComponentsFromDisk({ enabledIds: ids, cacheBust: true });
+      assert.deepEqual(first.map((c) => c.title).sort(), ['Echo Runner v1', 'Hello Card']);
+
+      fs.writeFileSync(path.join(t.userDir, 'hello-card', 'manifest.ts'), HELLO_TS.replace("'Hello Card'", "'Hello Card v2'"));
+      const mjsPath = path.join(t.userDir, 'echo-runner', 'manifest.mjs');
+      fs.writeFileSync(mjsPath, RUNNER_MJS('v2'));
+      const future = new Date(Date.now() + 5_000);
+      fs.utimesSync(mjsPath, future, future);
+
+      const second = await loadComponentsFromDisk({ enabledIds: ids, cacheBust: true });
+      assert.deepEqual(second.map((c) => c.title).sort(), ['Echo Runner v2', 'Hello Card v2']);
+    });
+  } finally {
+    t.cleanup();
+  }
+});
