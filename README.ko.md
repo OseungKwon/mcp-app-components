@@ -69,6 +69,33 @@ React 앱을 따로 빌드하지 않고 JSON 블록만으로 대시보드를 바
 
 ## 설치 및 연결
 
+### 빠른 시작 (`npx` / 플러그인)
+
+npm 배포 이후에는 저장소를 내려받거나 빌드하지 않고 바로 연결할 수 있습니다.
+
+```json
+{
+  "mcpServers": {
+    "mcp-app-components": {
+      "command": "npx",
+      "args": ["-y", "mcp-app-components"]
+    }
+  }
+}
+```
+
+- **Claude Code 플러그인**:
+  ```text
+  /plugin marketplace add OseungKwon/mcp-app-components
+  /plugin install mcp-app-components
+  ```
+- **Gemini CLI 확장**:
+  ```bash
+  gemini extensions install https://github.com/OseungKwon/mcp-app-components
+  ```
+
+### 소스에서 직접 빌드
+
 ```bash
 npm install
 npm run build

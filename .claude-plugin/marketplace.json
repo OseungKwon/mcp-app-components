@@ -1,0 +1,18 @@
+{
+  "name": "mcp-app-components",
+  "owner": {
+    "name": "OseungKwon"
+  },
+  "metadata": {
+    "description": "Interactive MCP Apps UI components & runtime for GUI and terminal agents."
+  },
+  "plugins": [
+    {
+      "name": "mcp-app-components",
+      "source": "./",
+      "description": "Render charts, tables, diffs, and approval cards in GUI MCP hosts and terminal CLIs.",
+      "version": "0.1.0",
+      "license": "MIT"
+    }
+  ]
+}

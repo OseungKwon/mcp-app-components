@@ -1,0 +1,14 @@
+{
+  "name": "mcp-app-components",
+  "version": "0.1.0",
+  "description": "Interactive MCP Apps UI components & runtime with hybrid Markdown terminal cards and approval gates.",
+  "author": {
+    "name": "OseungKwon",
+    "url": "https://github.com/OseungKwon"
+  },
+  "repository": "https://github.com/OseungKwon/mcp-app-components",
+  "license": "MIT",
+  "keywords": ["mcp", "mcp-apps", "ui-components", "terminal", "approval"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

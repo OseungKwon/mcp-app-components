@@ -1,0 +1,11 @@
+{
+  "name": "mcp-app-components",
+  "version": "0.1.0",
+  "description": "Interactive MCP Apps UI components & runtime with hybrid Markdown terminal cards and approval gates.",
+  "mcpServers": {
+    "mcp-app-components": {
+      "command": "npx",
+      "args": ["-y", "mcp-app-components"]
+    }
+  }
+}

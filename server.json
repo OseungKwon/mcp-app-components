@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.OseungKwon/mcp-app-components",
+  "description": "Interactive MCP Apps UI components & runtime with hybrid Markdown terminal cards and approval gates",
+  "repository": {
+    "url": "https://github.com/OseungKwon/mcp-app-components",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "mcp-app-components",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

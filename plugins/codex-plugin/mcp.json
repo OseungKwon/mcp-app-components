@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "mcp-app-components": {
-      "command": "node",
-      "args": ["../../packages/core-runtime/dist/index.js"]
+      "command": "npx",
+      "args": ["-y", "mcp-app-components"]
     }
   }
 }

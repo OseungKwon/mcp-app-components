@@ -69,6 +69,33 @@ By default, only the generic core tools (`view`, `settings`, `ui_state`) are exp
 
 ## Setup
 
+### Quick start (`npx` / plugins)
+
+Once published to npm, add the server without cloning or building:
+
+```json
+{
+  "mcpServers": {
+    "mcp-app-components": {
+      "command": "npx",
+      "args": ["-y", "mcp-app-components"]
+    }
+  }
+}
+```
+
+- **Claude Code plugin**:
+  ```text
+  /plugin marketplace add OseungKwon/mcp-app-components
+  /plugin install mcp-app-components
+  ```
+- **Gemini CLI extension**:
+  ```bash
+  gemini extensions install https://github.com/OseungKwon/mcp-app-components
+  ```
+
+### From source
+
 ```bash
 npm install
 npm run build
