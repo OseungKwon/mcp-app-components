@@ -24,7 +24,7 @@ import {
 import { detectEnabledOverride, loadComponentsFromDisk, resolveEnabledComponents } from './component-loader.js';
 import { COMPONENT_STUDIO_ID, createComponentStudio } from './component-studio.js';
 import { COMPONENT_SWITCH_ID, createComponentSwitch } from './component-switch.js';
-import { TERMINAL_OVERLAY_ID, createTerminalOverlaySwitch } from './terminal-overlay-switch.js';
+import { TERMINAL_OVERLAY_ID, createTerminalOverlaySwitch, maybeOfferTerminalOverlay } from './terminal-overlay-switch.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
 import type { AnyComponentDefinition, FormatTextContext, HostCapabilities } from './types.js';
@@ -113,6 +113,20 @@ export interface RuntimeServerInstance {
   syncComponents: (nextComponents: AnyComponentDefinition[]) => ComponentSyncResult;
 }
 
+/** 덮는 화면 제안 결과(모델에게 알릴 한 줄)를 도구 결과 글 끝에 붙인다 */
+function appendOverlayOffer<T extends { content: Array<{ type: string; text?: string }>; structuredContent?: Record<string, unknown> }>(
+  output: T,
+  note: string | null,
+): T {
+  if (!note) return output;
+  // structuredContent가 있으면 글(content)을 모델에게 넘기지 않는 호스트(Claude Code)가 있어 양쪽에 넣는다
+  if (output.structuredContent) output.structuredContent.notice = note;
+  const first = output.content.find((c) => c.type === 'text');
+  if (first) first.text = `${first.text ?? ''}\n\n${note}`;
+  else output.content.push({ type: 'text', text: note });
+  return output;
+}
+
 export function createAgentUiRuntimeServer(components: AnyComponentDefinition[]): RuntimeServerInstance {
   const componentInstructions = components.map(
     (c) => `- ${c.toolName ?? c.id.replace(/-/g, '_')}: ${c.description}`,
@@ -131,6 +145,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         '- run_component: Run any enabled component by id when its own tool is not in your tool list yet.',
         '- change_component: Enable, disable, or delete a component when the user asks in the conversation (the user approves; deletes are backed up).',
         '- terminal_overlay: Turn the full-screen terminal card view on or off when the user asks (the user approves; applies from the next CLI launch).',
+        '  When a card is first shown in a terminal CLI and that view is off, this server itself asks the user once in its own approval dialog whether to turn it on. The outcome comes back in the result\'s `notice` field; relay it to the user in one short line.',
         ...componentInstructions,
         '- ui_state: Fetch the latest masked UI session snapshot.',
       ].join('\n'),
@@ -347,7 +362,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       });
     }
 
-    return adaptToolOutput({
+    const output = adaptToolOutput({
       component,
       sessionId,
       capabilities,
@@ -355,6 +370,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       summary: result.summary,
       uiPayload: redactedPayload,
     });
+    return appendOverlayOffer(output, await maybeOfferTerminalOverlay(server, capabilities));
   };
 
   const executeApprovedPlan = async (planId: string, planHash: string) => {
@@ -855,9 +871,11 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         });
       }
 
-      const text = capabilities.supportsUi
-        ? `[${(doc.status ?? 'info').toUpperCase()}] ${doc.title}${doc.subtitle ? ` (${doc.subtitle})` : ''} · ${doc.blocks.length}개 블록 렌더링 완료`
-        : renderUiDocumentCard(doc, sessionId);
+      const offerNote = await maybeOfferTerminalOverlay(server, capabilities);
+      const text =
+        (capabilities.supportsUi
+          ? `[${(doc.status ?? 'info').toUpperCase()}] ${doc.title}${doc.subtitle ? ` (${doc.subtitle})` : ''} · ${doc.blocks.length}개 블록 렌더링 완료`
+          : renderUiDocumentCard(doc, sessionId)) + (offerNote ? `\n\n${offerNote}` : '');
 
       return {
         content: [{ type: 'text' as const, text }],
@@ -866,6 +884,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           sessionId,
           status: 'completed',
           summary,
+          ...(offerNote ? { notice: offerNote } : {}),
         },
         _meta: {
           ui: { resourceUri: universalResourceUri },

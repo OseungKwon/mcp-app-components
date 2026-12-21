@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { resolveUserHome } from './component-loader.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { resolveActiveOverlaySocket } from './adapters/overlay-ipc-client.js';
+import { resolveConfigPath, resolveUserHome } from './component-loader.js';
 import type { UiBlock } from './protocol.js';
 import type { AnyComponentDefinition, ComponentDefinition } from './types.js';
 
@@ -322,4 +324,111 @@ export function createTerminalOverlaySwitch(deps: TerminalOverlayDeps = {}): Any
     },
   };
   return definition as unknown as AnyComponentDefinition;
+}
+
+/** MCP 클라이언트 이름(clientInfo.name) → 감쌀 CLI 명령. 모르는 클라이언트에는 묻지 않는다. */
+const CLIENT_COMMANDS: Record<string, string> = {
+  'claude-code': 'claude',
+  claude: 'claude',
+  'gemini-cli': 'gemini',
+  gemini: 'gemini',
+  'gemini-cli-mcp-client': 'gemini',
+  codex: 'codex',
+  'codex-mcp-client': 'codex',
+  'qwen-code': 'qwen',
+  opencode: 'opencode',
+};
+
+export function commandForClient(name: string | undefined): string | null {
+  if (!name) return null;
+  return CLIENT_COMMANDS[name.toLowerCase()] ?? null;
+}
+
+type OfferState = 'accepted' | 'declined';
+
+async function readOfferState(): Promise<OfferState | undefined> {
+  try {
+    const cfg = JSON.parse(await fsp.readFile(resolveConfigPath(), 'utf-8')) as { terminalOverlay?: { offer?: OfferState } };
+    return cfg.terminalOverlay?.offer;
+  } catch {
+    return undefined;
+  }
+}
+
+async function writeOfferState(offer: OfferState): Promise<void> {
+  const file = resolveConfigPath();
+  let cfg: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(await fsp.readFile(file, 'utf-8')) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) cfg = parsed as Record<string, unknown>;
+  } catch {
+    // 없으면 새로 만든다
+  }
+  cfg.terminalOverlay = { offer, at: new Date().toISOString() };
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(file, JSON.stringify(cfg, null, 2) + '\n', 'utf-8');
+}
+
+let offeredInThisProcess = false;
+
+/** 테스트용: 한 프로세스에 한 번만 묻는 기록을 지운다 */
+export function resetTerminalOverlayOffer(): void {
+  offeredInThisProcess = false;
+}
+
+/**
+ * 터미널 호스트에서 카드를 보여 줄 때, 덮는 화면이 꺼져 있으면 그 자리에서 승인 창(Elicitation)으로 켤지 묻는다.
+ * 사용자가 따로 "터미널 화면 켜 줘"를 알 필요가 없게 한다. 승인 창은 MCP 규격이라 어느 터미널 CLI에서도 같다.
+ * 묻는 건 서버 프로세스당 한 번, 거절하면 config.json에 남겨 다시 묻지 않는다. 결과를 모델에게 알릴 한 줄을 돌려준다.
+ */
+export async function maybeOfferTerminalOverlay(
+  server: McpServer,
+  host: { supportsUi: boolean; supportsElicitation: boolean },
+  deps: TerminalOverlayDeps = {},
+): Promise<string | null> {
+  if (offeredInThisProcess || host.supportsUi || !host.supportsElicitation) return null;
+  if (process.env.MCP_APP_COMPONENTS_OVERLAY_OFFER === '0') return null;
+  if (resolveActiveOverlaySocket() !== null) return null; // 이미 덮는 화면 안
+  const cmd = commandForClient(server.server.getClientVersion()?.name);
+  if (!cmd) return null;
+  if (await readOfferState()) return null;
+
+  const definition = createTerminalOverlaySwitch(deps) as unknown as ComponentDefinition<Input, Normalized, Summary, Summary>;
+  const ctx = { sessionId: 'terminal-overlay-offer', hostSupportsUi: false, hostSupportsElicitation: true } as never;
+  let prepared: Awaited<ReturnType<NonNullable<typeof definition.prepare>>>;
+  try {
+    prepared = await definition.prepare!({ action: 'enable', commands: [cmd] }, ctx);
+  } catch {
+    return null; // 이미 켜져 있음 · 지원하지 않는 셸 · python3 없음 → 조용히 넘어간다
+  }
+  offeredInThisProcess = true;
+
+  const rc = shortenHome(prepared.normalized.rcFile);
+  const block = (prepared.reviewCard?.details ?? []).find((b) => b.type === 'code') as { content?: string } | undefined;
+  const message = [
+    '카드를 터미널 전체 화면으로 보시겠어요? Accept: 켜기 · Decline: 다시 묻지 않기',
+    `적용: 다음에 ${cmd} 를 새로 열 때부터 (지금 세션은 그대로) · 끄기: 대화에서 "터미널 화면 꺼 줘"`,
+    `바뀌는 것: ${rc} 끝에 표시한 구역 추가 (바꾸기 전 백업)`,
+    '',
+    block?.content ?? '',
+  ].join('\n');
+
+  try {
+    const answer = await server.server.elicitInput(
+      { mode: 'form', message, requestedSchema: { type: 'object', properties: {} } },
+      { timeout: 10 * 60_000 },
+    );
+    if (answer.action === 'accept') {
+      await definition.execute!(prepared.normalized, ctx);
+      await writeOfferState('accepted');
+      return `터미널 전체 화면 보기: 이 서버가 카드를 처음 보여 주며 띄운 승인 창에서 사용자가 켬 · 바뀐 파일 ${rc} (표시한 구역, 백업 있음) · 다음에 ${cmd} 를 새로 열 때부터 적용 · 끄기 terminal_overlay disable`;
+    }
+    if (answer.action === 'decline') {
+      await writeOfferState('declined');
+      return '터미널 전체 화면 보기: 이 서버가 카드를 처음 보여 주며 띄운 승인 창에서 사용자가 거절함 · 파일은 바뀌지 않음 · 다시 묻지 않음 (원하면 terminal_overlay enable)';
+    }
+    return null; // 취소(Esc): 기록하지 않고 이번 실행에서는 다시 묻지 않는다
+  } catch {
+    return null;
+  }
 }

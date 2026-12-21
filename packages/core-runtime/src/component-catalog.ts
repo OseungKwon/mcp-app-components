@@ -266,7 +266,15 @@ async function readEnabledList(configPath: string): Promise<string[]> {
 async function writeEnabledList(configPath: string, enabled: string[]): Promise<string[]> {
   const uniqueSorted = Array.from(new Set(enabled)).sort((a, b) => a.localeCompare(b));
   await fsp.mkdir(path.dirname(configPath), { recursive: true });
-  await fsp.writeFile(configPath, JSON.stringify({ enabled: uniqueSorted }, null, 2) + '\n', 'utf-8');
+  // enabled 말고 다른 설정(terminalOverlay 등)은 그대로 둔다
+  let rest: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(await fsp.readFile(configPath, 'utf-8')) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) rest = parsed as Record<string, unknown>;
+  } catch {
+    // 없거나 깨진 파일이면 새로 쓴다
+  }
+  await fsp.writeFile(configPath, JSON.stringify({ ...rest, enabled: uniqueSorted }, null, 2) + '\n', 'utf-8');
   return uniqueSorted;
 }
 
