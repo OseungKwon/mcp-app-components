@@ -82,3 +82,38 @@ MCP Apps 보안 정책상 앱이 호스트 권한 팝업을 코드로 끌 수는
 - `command_review` 등 검토 카드를 여는 도구 (prepare·검토 전용): `Always allow`
 - `approve_action_plan` (`visibility: ["app"]` — UI 버튼 클릭 시에만 호출, UI 미지원 호스트에서는 서버가 거부): `Always allow`
 - `cancel_action_plan` (`visibility: ["app"]`): `Always allow`
+
+---
+
+## 4. 호스트 기능 지원 현황 (2026-12-21 조사)
+
+대화 안에서 컴포넌트를 만들고 승인하는 흐름(`save_component`)이 기대는 세 가지 기능을 호스트별로 확인했습니다. **실측**은 이 PC에서 직접 확인한 것, **문서**는 공식 문서, **보고**는 이슈 · 2차 자료입니다.
+
+| 호스트 | MCP Apps (`ui://`) | Elicitation (승인 프롬프트) | `tools/list_changed` 반영 |
+|---|---|---|---|
+| Claude Code CLI 2.1.353 | ❌ `io.modelcontextprotocol/ui` 미선언 (실측) | ✅ `elicitation: { form, url }` 선언 (실측). 대화형 터미널에서 사람에게 표시, `claude -p`에서는 취소 (문서 · 실측) | ✅ 대화형 터미널은 재연결 없이 갱신 (문서) |
+| Claude Desktop · claude.ai | ✅ (MCP Apps 공식 지원 목록) | claude.ai 커넥터는 form만 (문서) | 미확인 |
+| Antigravity App | ✅ v2.34.0+ (문서), 이 저장소 실측 통과 (2026-12-20) | 미확인 (Google Workspace 문서는 지원한다고 적음) | 미확인 |
+| Antigravity CLI (`agy`) · IDE | ❌ 평문 도구로만 동작 (문서) | ⚠️ 선언은 하지만 1.5.23~1.5.30에서 즉시 cancel 반환하는 회귀 (보고, 이슈 #2191 미해결). ACP 경유 시 전달 안 됨 (이슈 #2250) | 미확인 |
+| Codex CLI · App | 공식 문서에 언급 없음 | 공식 문서에 언급 없음 | 공식 문서에 언급 없음 |
+| VS Code GitHub Copilot | ✅ (MCP Apps 공식 지원 목록) | 미확인 | 미확인 |
+
+**설계에 반영한 점**
+- 승인 화면이 없거나 Elicitation이 바로 취소되는 호스트에서는 설치되지 않습니다 (안전하게 실패). Antigravity CLI 회귀도 같은 이유로 "설치 안 됨"으로 끝납니다.
+- `tools/list_changed` 반영이 확인되지 않은 호스트를 위해 `run_component` 우회 도구를 둡니다.
+- Claude Code 실측: `claude -p`로 "배포 체크리스트 카드 만들어 줘"라고 요청하면 에이전트가 npm 안내 없이 `save_component`를 스스로 호출했고, 승인할 사람이 없어 취소됐습니다. 같은 소스를 승인 경로로 재생하면 설치 · 실행 · 미리보기까지 정상이었습니다.
+
+**실측 방법 (Claude Code 선언 확인)**: `initialize` 요청의 `capabilities`만 파일로 남기는 최소 stdio 서버를 `claude -p --mcp-config <파일> --strict-mcp-config`로 연결했습니다.
+
+**근거**
+- Claude Code MCP 문서: https://code.claude.com/docs/en/mcp (Dynamic tool updates, Respond to MCP elicitation requests)
+- MCP Apps 지원 클라이언트 목록: https://modelcontextprotocol.io/extensions/apps/overview
+- Antigravity MCP Apps 문서: https://antigravity.google/docs/mcp-apps
+- Antigravity CLI 이슈: https://github.com/google-antigravity/antigravity-cli/issues/2191 , https://github.com/google-antigravity/antigravity-cli/issues/2250
+- Google Workspace form elicitation 가이드: https://developers.google.com/workspace/guides/mcp-elicitation
+- Codex MCP 문서: https://developers.openai.com/codex/mcp
+
+**아직 확인할 것 (실제 호스트에서)**
+- Claude Code 대화형 터미널에서 `save_component` 승인 프롬프트가 긴 소스를 어떻게 보여 주는지
+- Antigravity App · Claude Desktop에서 universal-view 승인 바로 설치되는지, 새 도구가 재연결 없이 보이는지
+

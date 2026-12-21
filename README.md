@@ -92,9 +92,16 @@ Add the server to your MCP client config (Claude Desktop, Cursor, Antigravity, e
 }
 ```
 
-You can also toggle presets dynamically without editing `mcp.json` (`npm run add:component -- command-reviewer` updates `mcp-app-components.json` and hot-reloads the running server). To create custom components, see [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) or use the bundled [mcp-app-component skill](./skills/mcp-app-component/SKILL.md).
+You can also toggle presets dynamically without editing `mcp.json` (`npm run add:component -- command-reviewer` updates `~/.mcp-app-components/config.json` and hot-reloads the running server). To create custom components, see [docs/CUSTOM_COMPONENT_GUIDE.md](./docs/CUSTOM_COMPONENT_GUIDE.md) or use the bundled [mcp-app-component skill](./skills/mcp-app-component/SKILL.md).
 
-To build your own cards without forking this repo, run `npm run create:component -- <id> --user` to scaffold a build-less component (a single `manifest.ts`) in `~/.mcp-app-components/components`. Shared team folders can be added with `MCP_APP_COMPONENTS_PATH`. See [docs/EXTERNAL_COMPONENTS.md](./docs/EXTERNAL_COMPONENTS.md).
+### Create your own cards in the conversation
+
+No commands needed. Ask your agent, for example "make a card that shows the pre-release checklist as a table".
+The agent sends the card source through `save_component`; the approval screen (GUI approval bar or the terminal approval prompt) shows the full source and its risks.
+Once you approve, it is saved to `~/.mcp-app-components/components/<id>/manifest.ts` and enabled right away. Edits work the same way, with the changed lines shown for approval.
+Agent-written code never runs before approval, and an install that fails to load is rolled back. Your cards and the enabled list live in `~/.mcp-app-components`, so they survive reboots and reinstalls.
+
+To create files yourself instead, run `npm run create:component -- <id> --user` to scaffold a build-less component (a single `manifest.ts`) in `~/.mcp-app-components/components`. Shared team folders can be added with `MCP_APP_COMPONENTS_PATH`. See [docs/EXTERNAL_COMPONENTS.md](./docs/EXTERNAL_COMPONENTS.md).
 
 ## Repository layout
 

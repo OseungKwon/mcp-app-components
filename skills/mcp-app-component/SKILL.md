@@ -20,7 +20,7 @@ cd <mcp-app-components 저장소 루트>
 npm run list:components
 ```
 - 기본 실행 시에는 범용 도구(`view`, `settings`, `ui_state`)만 활성화되어 있으며, 내장 프리셋(`command-reviewer`)은 Opt-in으로 필요할 때 추가한다.
-- 원하는 기능이 내장 프리셋(`available`)에 이미 있으면 새로 만들지 말고 Component Manager에서 활성화하거나 아래 명령으로 즉시 활성화한다(`mcp-app-components.json` 갱신 + 핫 리로드):
+- 원하는 기능이 내장 프리셋(`available`)에 이미 있으면 새로 만들지 말고 Component Manager에서 활성화하거나 아래 명령으로 즉시 활성화한다(`~/.mcp-app-components/config.json` 갱신 + 핫 리로드):
 ```bash
 npm run add:component -- <preset-id>
 # 비활성화: npm run remove:component -- <preset-id>
@@ -35,8 +35,19 @@ npm run add:component -- <preset-id>
 - 레이아웃을 눈으로 보고 고르는 편이 나은 경우, `view` 도구로 샘플 데이터를 넣은 **프로토타입 미리보기**를 먼저 띄운 뒤 사용자가 확정한 안으로 진행한다.
 - 사용자가 이미 스펙·모드·레이아웃을 명확히 지정했다면 이 단계를 짧게 확인하거나 생략하고 바로 3단계로 넘어간다.
 
-### 3. 스캐폴딩 생성
-**기본은 저장소 밖, 빌드 없는 컴포넌트다.** 사용자가 이 저장소 자체를 개발하는 게 아니라면 `--user`로 만든다.
+### 3. 대화 안에서 만들기 (기본)
+**사용자에게 npm 명령을 안내하지 않는다.** 사용자는 에이전트 앱 · 터미널을 벗어나지 않아야 한다. `save_component` 도구에 `id`와 `manifest.ts` 전체 소스를 넘긴다.
+- 소스 형식: import 없이 `export default ({ z, defineComponent, runCommand }: any) => defineComponent({ id, title, description, inputSchema, prepare?, execute?, toUiDocument })`.
+- `toUiDocument(ctx)`의 인자는 ctx다. presenter는 `ctx.uiPayload`가 파싱된 입력, executor는 `execute`가 돌려준 `uiPayload`다.
+- presenter면 `sampleInput`을 함께 넘겨 설치 직후 미리보기를 보여 준다.
+- 사용자가 승인 화면(GUI 승인 바 · 터미널 Elicitation · TUI 오버레이)에서 소스를 확인하고 승인하면 저장 · 켜기 · 도구 목록 갱신이 끝난다. 거절되면 그대로 끝내고 무엇을 바꿀지 묻는다.
+- 오류가 돌아오면(문법 · import · id 불일치 · 로드 실패) 메시지대로 고쳐 다시 호출한다. 로드에 실패한 설치는 서버가 자동으로 되돌린다.
+- 고칠 때는 같은 `id`로 전체 소스를 다시 보낸다. 승인 화면에 바뀐 부분이 표시된다.
+- 새 도구가 도구 목록에 바로 보이지 않으면 `run_component`(`componentId`, `input`)로 실행한다.
+- 승인할 화면이 없는 호스트(GUI · Elicitation · TUI 오버레이 모두 없음)에서는 설치할 수 없다. 이때는 Claude Code · Claude Desktop · Antigravity App처럼 승인 화면이 있는 호스트를 안내한다.
+
+### 3-1. 저장소 개발자용 스캐폴딩 (보조)
+이 저장소 자체를 개발하거나 팀 공유 폴더에 파일로 만들어 둘 때만 쓴다.
 ```bash
 cd <mcp-app-components 저장소 루트>
 npm run create:component -- <kebab-case-id> --title "<표시 이름>" [--mode presenter|executor] --user
