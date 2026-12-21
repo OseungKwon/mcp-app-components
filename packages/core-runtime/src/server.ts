@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   registerAppResource,
-  registerAppTool,
+  registerAppTool as registerAppToolBase,
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server';
 import { McpServer, type RegisteredResource, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -148,9 +148,25 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         '  When a card is first shown in a terminal CLI and that view is off, this server itself asks the user once in its own approval dialog whether to turn it on. The outcome comes back in the result\'s `notice` field; relay it to the user in one short line.',
         ...componentInstructions,
         '- ui_state: Fetch the latest masked UI session snapshot.',
+        'In terminal hosts a result may carry `terminalCard`: the card drawn as text. The user cannot see tool results, so show it in your reply inside a code block, unchanged.',
       ].join('\n'),
     },
   );
+
+  /**
+   * 화면 없는 호스트에서는 글(content)로 그린 카드를 structuredContent.terminalCard에도 넣는다.
+   * structuredContent가 있으면 글을 모델에게 넘기지 않는 호스트(Claude Code)가 있어, 그대로 두면 카드가 아무 데도 보이지 않는다.
+   */
+  const withTerminalCard = <T>(result: T): T => {
+    const r = result as { content?: Array<{ type: string; text?: string }>; structuredContent?: Record<string, unknown> } | undefined;
+    if (!r?.structuredContent || r.structuredContent.terminalCard !== undefined) return result;
+    if (detectHostCapabilities(server).supportsUi) return result;
+    const text = (r.content ?? []).filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('\n\n');
+    if (text) r.structuredContent.terminalCard = text;
+    return result;
+  };
+  const registerAppTool = ((srv: McpServer, name: string, config: unknown, handler: (...args: unknown[]) => unknown) =>
+    registerAppToolBase(srv, name, config as never, (async (...args: unknown[]) => withTerminalCard(await handler(...args))) as never)) as unknown as typeof registerAppToolBase;
 
   const planStore = new ActionPlanStore();
   const sessionStore = new SessionStore();
@@ -1146,7 +1162,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
       }
       const args = input ?? {};
       const innerArgs = component.inputSchema instanceof z.ZodObject ? args : ((args.payload ?? args) as Record<string, unknown>);
-      return await runComponentTool(component, innerArgs);
+      return withTerminalCard(await runComponentTool(component, innerArgs));
     },
   );
 
