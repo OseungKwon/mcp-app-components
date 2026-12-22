@@ -140,11 +140,6 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
     });
   }
 
-  sections.push({
-    title: '원문 명령',
-    lines: reviewCard.commandPreview.split('\n').map((l, idx) => (idx === 0 ? `$ ${l}` : `  ${l}`)),
-  });
-
   if (reviewCard.sideEffects.value.length > 0) {
     sections.push({
       title: '사이드이펙트',
@@ -153,19 +148,24 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
     });
   }
 
-  if (reviewCard.diff?.value) {
-    sections.push({
-      title: '변경 미리보기 (Diff)',
-      badge: formatProvenanceBadge(reviewCard.diff.provenance, reviewCard.diff.sourceLabel),
-      lines: reviewCard.diff.value.split('\n'),
-    });
-  }
-
   if (reviewCard.rollback) {
     sections.push({
       title: '롤백 명령',
       badge: formatProvenanceBadge(reviewCard.rollback.provenance, reviewCard.rollback.sourceLabel),
       lines: [reviewCard.rollback.value ? `$ ${reviewCard.rollback.value}` : '• 자동 롤백 불가'],
+    });
+  }
+
+  sections.push({
+    title: '원문 명령',
+    lines: reviewCard.commandPreview.split('\n').map((l, idx) => (idx === 0 ? `$ ${l}` : `  ${l}`)),
+  });
+
+  if (reviewCard.diff?.value) {
+    sections.push({
+      title: '변경 미리보기 (Diff)',
+      badge: formatProvenanceBadge(reviewCard.diff.provenance, reviewCard.diff.sourceLabel),
+      lines: reviewCard.diff.value.split('\n'),
     });
   }
 
@@ -182,7 +182,7 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
   }
 
   return renderTerminalCard({
-    header: `${formatRiskBadge(reviewCard.risk.level)} ${title} · 사용자 승인 대기`,
+    header: `${formatRiskBadge(reviewCard.risk.level)} ${reviewCard.summary?.headline ?? title} · 사용자 승인 대기`,
     meta: [
       { label: '계획 ID', value: planId },
       { label: '검증 해시', value: shortHash },
@@ -201,8 +201,8 @@ const shortenHome = (text: string) => {
 
 /**
  * 승인 프롬프트 맨 위에 올 3줄 요약.
- * Claude Code 2.1.353은 Elicitation 메시지를 창 크기와 상관없이 앞 3줄만 보여 주고 나머지를 접는다.
- * 그래서 무엇을 실행하는지 · 왜 위험한지 · 무엇이 바뀌는지(+ 전체 내용 보는 법)를 앞 3줄 안에 넣는다.
+ * 승인 화면은 호스트마다 앞부분만 보여 주고 나머지를 접는다 (Claude Code 2.1.353은 창 크기와 상관없이 앞 3줄).
+ * 특정 호스트의 줄 수에 맞추지 않고, 어디서 잘려도 앞에서부터 「무엇을 왜 하는지 → 판단 근거 → 실행 원문」 순서가 되게 한다.
  */
 export function formatApprovalHeadline(params: Pick<ApprovalTerminalCardParams, 'title' | 'reviewCard'>): string[] {
   const { title, reviewCard } = params;
@@ -232,11 +232,8 @@ export function formatElicitationPrompt(params: ApprovalTerminalCardParams): str
   const { planId, expiresAt, reviewCard } = params;
   const lines: string[] = [...formatApprovalHeadline(params), ''];
 
-  // 명령 원문 (들여쓰기만 사용해 호스트 팝업의 박스선과 겹치지 않게 한다)
-  const cmdLines = shortenHome(reviewCard.commandPreview).split('\n');
-  lines.push(...cmdLines.map((l, idx) => (idx === 0 ? `  $ ${l}` : `    ${l}`)));
-  lines.push('');
-
+  // 머리 3줄 다음에도 판단에 필요한 것(왜 하는지 · 바뀌는 것 · 되돌리는 법)을 긴 명령 원문보다 먼저 둔다.
+  // 쉬운 말 요약이 있으면 머리 3줄에 「변경」 줄이 없으므로 여기서 보여 준다.
   if (reviewCard.summary) {
     const { explanation, check } = reviewCard.summary;
     const firstSentence = explanation?.split(/(?<=[.!?。]|요\.?)\s+/)[0] ?? '';
@@ -247,14 +244,25 @@ export function formatElicitationPrompt(params: ApprovalTerminalCardParams): str
       lines.push(`확인 필요: AI 설명과 실제 코드가 달라요 (${shortenHome(check.text)})`);
     }
   }
+  if (reviewCard.summary && reviewCard.sideEffects.value.length > 0) {
+    lines.push('변경:');
+    lines.push(...reviewCard.sideEffects.value.map((effect) => `  • ${shortenHome(effect)}`));
+  }
+  if (reviewCard.rollback) {
+    lines.push(`롤백: ${reviewCard.rollback.value ? shortenHome(reviewCard.rollback.value) : '자동 롤백 불가'}`);
+  }
+  if (reviewCard.summary || reviewCard.rollback) {
+    lines.push('');
+  }
+
+  // 명령 원문 (들여쓰기만 사용해 호스트 팝업의 박스선과 겹치지 않게 한다)
+  const cmdLines = shortenHome(reviewCard.commandPreview).split('\n');
+  lines.push(...cmdLines.map((l, idx) => (idx === 0 ? `  $ ${l}` : `    ${l}`)));
+  lines.push('');
 
   if (reviewCard.diff?.value) {
     lines.push('Diff:');
     lines.push(...reviewCard.diff.value.split('\n').map((l) => `  ${l}`));
-  }
-
-  if (reviewCard.rollback) {
-    lines.push(`롤백: ${reviewCard.rollback.value ? shortenHome(reviewCard.rollback.value) : '자동 롤백 불가'}`);
   }
 
   if (reviewCard.costEstimate) {
