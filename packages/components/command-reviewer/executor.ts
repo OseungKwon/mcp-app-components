@@ -49,13 +49,12 @@ export async function prepareCommandAction(
     analysis,
   };
 
-  const sideEffects = [...analysis.sideEffects];
-  if (affectedResources.length > 0) {
-    sideEffects.push(`영향 대상: ${affectedResources.join(', ')}`);
-  }
-  if (normalized.dryRun) {
-    sideEffects.unshift('Dry-run 모드: 승인해도 실제 셸은 실행되지 않고 시뮬레이션만 수행됩니다.');
-  }
+  // 화면이 잘려도 남도록 이번 작업에만 해당하는 내용(dry-run 여부 · 영향 대상)을 일반 경고보다 앞에 둔다
+  const sideEffects = [
+    ...(normalized.dryRun ? ['Dry-run 모드: 승인해도 실제 셸은 실행되지 않고 시뮬레이션만 수행됩니다.'] : []),
+    ...(affectedResources.length > 0 ? [`영향 대상: ${affectedResources.join(', ')}`] : []),
+    ...analysis.sideEffects,
+  ];
 
   return {
     normalized,
@@ -89,9 +88,30 @@ export async function prepareCommandAction(
             : '패턴 추론'
           : '자동 추론 불가',
       },
+      // 승인 화면은 호스트마다 앞부분만 보여 주고 잘린다 (Claude Code 3줄 · Codex 터미널 카드 · Antigravity 승인 바).
+      // 에이전트가 제목 · 의도를 줬으면 컴포넌트 이름 대신 「이번에 무엇을 왜 하는지」가 맨 앞에 오게 한다.
+      ...(input.title?.trim() || normalized.reason
+        ? {
+            summary: {
+              headline: title,
+              explanation: normalized.reason,
+              check: { status: 'unchecked' as const, text: describeStaticCheck(analysis.reasons, rollbackCommand, rollbackProvenance) },
+            },
+          }
+        : {}),
     },
   };
 }
+
+/** 서버가 명령에서 직접 확인한 사실만 쓴다 (에이전트가 쓴 제목 · 의도와 구분) */
+const describeStaticCheck = (
+  reasons: string[],
+  rollbackCommand: string | null,
+  rollbackProvenance: NormalizedCommandAction['rollbackProvenance'],
+): string =>
+  `${reasons.length > 0 ? reasons.join(' / ') : '위험 패턴 없음'} · 롤백 ${
+    rollbackCommand ? (rollbackProvenance === 'derived' ? '있음 (에이전트 제공)' : '있음 (패턴 추론)') : '자동 추론 불가'
+  }`;
 
 export async function executeCommandAction(
   normalized: NormalizedCommandAction,

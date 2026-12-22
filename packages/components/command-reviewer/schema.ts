@@ -31,13 +31,13 @@ export const commandReviewerInputSchema = z.object({
     .trim()
     .max(120)
     .optional()
-    .describe('작업 요약 제목 (예: 프로덕션 API 롤링 재시작)'),
+    .describe('이번 작업 제목. 모든 호스트의 승인 화면 맨 앞에 컴포넌트 이름 대신 보이므로 무엇을 하는지 한 문장으로 (예: 프로덕션 API 롤링 재시작)'),
   reason: z
     .string()
     .trim()
     .max(400)
     .optional()
-    .describe('이 명령어를 실행하려는 배경 및 의도'),
+    .describe('실행하려는 배경 및 의도. 첫 문장이 승인 화면 첫 줄에 제목과 함께 보이므로 무엇이 바뀌는지를 먼저 쓴다'),
   diff: z
     .string()
     .optional()
