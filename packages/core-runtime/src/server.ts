@@ -257,6 +257,24 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         ...(prepared.reviewCard.details
           ? { details: mapStringsDeep(prepared.reviewCard.details, (t) => vaultHandle.maskText(t)) }
           : {}),
+        // 요약은 승인 화면 맨 앞에 오므로 에이전트가 제목 · 설명에 옮겨 적은 시크릿도 가린다 (status 값은 그대로)
+        ...(prepared.reviewCard.summary
+          ? {
+              summary: {
+                ...prepared.reviewCard.summary,
+                ...(prepared.reviewCard.summary.headline !== undefined
+                  ? { headline: vaultHandle.maskText(prepared.reviewCard.summary.headline) }
+                  : {}),
+                ...(prepared.reviewCard.summary.explanation !== undefined
+                  ? { explanation: vaultHandle.maskText(prepared.reviewCard.summary.explanation) }
+                  : {}),
+                check: {
+                  ...prepared.reviewCard.summary.check,
+                  text: vaultHandle.maskText(prepared.reviewCard.summary.check.text),
+                },
+              },
+            }
+          : {}),
         ...(skippedExecutableSecrets > 0
           ? {
               risk: {

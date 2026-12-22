@@ -687,6 +687,11 @@ test('E2E custom executor: core never masks secret values that contain command s
         sideEffects: { value: ['배포'], provenance: 'estimated' },
         risk: { level: 'medium', reasons: ['배포 명령'] },
         details: [{ type: 'kv', title: '환경 변수', items: [{ key: 'API_KEY', value: 'supersecret123' }] }],
+        summary: {
+          headline: '배포 supersecret123',
+          explanation: 'API_KEY=supersecret123 로 배포해요.',
+          check: { status: 'unchecked', text: '키 supersecret123 확인' },
+        },
       },
     }),
     execute: async () => ({ summary: { ok: true }, uiPayload: {} }),
@@ -714,6 +719,12 @@ test('E2E custom executor: core never masks secret values that contain command s
       agentUiPayload: { pendingPlan: { reviewCard: { details: unknown[] } } };
     }).agentUiPayload.pendingPlan.reviewCard.details;
     assert.ok(!JSON.stringify(details).includes('supersecret123'), JSON.stringify(details));
+    // 승인 화면 맨 앞에 오는 요약(제목 · 설명 · 서버 확인)도 같은 기준으로 가리고, 상태 값은 그대로 둔다
+    const summary = (res._meta as {
+      agentUiPayload: { pendingPlan: { reviewCard: { summary: { check: { status: string } } } } };
+    }).agentUiPayload.pendingPlan.reviewCard.summary;
+    assert.ok(!JSON.stringify(summary).includes('supersecret123'), JSON.stringify(summary));
+    assert.equal(summary.check.status, 'unchecked');
   } finally {
     await client.close();
     await runtime.server.close();
