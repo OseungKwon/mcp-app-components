@@ -31,21 +31,38 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
   const maxVal = allVals.length ? Math.max(...allVals) : 1;
   const span = maxVal - minVal || 1;
   const width = 560;
-  const height = 150;
-  const padX = 12;
-  const padY = 14;
+  const height = 110;
+  const padX = 8;
+  const padY = 10;
+  const baseY = height - padY;
+
+  const firstSeries = series[0];
+  const firstColor =
+    firstSeries && ((firstSeries.color && SERIES_COLORS[firstSeries.color]) || DEFAULT_COLORS[0]!);
+  const firstAreaPts =
+    firstSeries && firstSeries.values.length > 1
+      ? [
+          `${padX},${baseY}`,
+          ...firstSeries.values.map((v, i) => {
+            const x = padX + (i / (firstSeries.values.length - 1)) * (width - padX * 2);
+            const y = baseY - ((v - minVal) / span) * (height - padY * 2);
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          }),
+          `${width - padX},${baseY}`,
+        ].join(' ')
+      : null;
 
   return (
-    <section className="ui-card">
-      <div className="ui-card-header" style={{ flexWrap: 'wrap' }}>
+    <section className="ui-card" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <div className="ui-card-header" style={{ flexWrap: 'wrap', gap: 6 }}>
         <h2 className="ui-card-title">{title}</h2>
-        <div style={{ display: 'flex', gap: 10, fontSize: 11, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, fontSize: 10.5, flexWrap: 'wrap' }}>
           {series.map((s, idx) => {
             const color = (s.color && SERIES_COLORS[s.color]) || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!;
             const last = s.values[s.values.length - 1] ?? 0;
             return (
               <span key={s.label} className="ui-mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ width: 8, height: 8, borderRadius: 2, background: color, display: 'inline-block' }} />
+                <span style={{ width: 7, height: 7, borderRadius: 2, background: color, display: 'inline-block' }} />
                 <span style={{ color: 'var(--muted-foreground)' }}>{s.label}:</span>
                 <strong>
                   {last}
@@ -57,8 +74,8 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
         </div>
       </div>
 
-      <div className="ui-card-content">
-        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 150, display: 'block' }}>
+      <div className="ui-card-content" style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 110, display: 'block' }}>
           {[0, 0.5, 1].map((t) => {
             const y = padY + t * (height - padY * 2);
             return (
@@ -74,6 +91,9 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
               />
             );
           })}
+          {firstAreaPts && firstColor && (
+            <polygon points={firstAreaPts} fill={firstColor} fillOpacity={0.1} />
+          )}
           {series.map((s, idx) => {
             const color = (s.color && SERIES_COLORS[s.color]) || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!;
             const pts = s.values
@@ -82,7 +102,7 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
                   s.values.length === 1
                     ? width / 2
                     : padX + (i / (s.values.length - 1)) * (width - padX * 2);
-                const y = height - padY - ((v - minVal) / span) * (height - padY * 2);
+                const y = baseY - ((v - minVal) / span) * (height - padY * 2);
                 return `${x.toFixed(1)},${y.toFixed(1)}`;
               })
               .join(' ');
@@ -101,7 +121,7 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
         </svg>
         <div
           className="ui-mono"
-          style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--muted-foreground)', marginTop: 4 }}
+          style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--muted-foreground)', marginTop: 2 }}
         >
           <span>
             min: {minVal}
@@ -115,6 +135,42 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
       </div>
     </section>
   );
+}
+
+function computeBlockSpans(blocks: UiBlock[]): string[] {
+  const spans = new Array<string>(blocks.length).fill('ui-span-12');
+  let i = 0;
+  while (i < blocks.length) {
+    const b = blocks[i]!;
+    if (b.type === 'chart') {
+      let end = i;
+      while (end < blocks.length && blocks[end]!.type === 'chart') end++;
+      const count = end - i;
+      if (count >= 2) {
+        const pairEnd = count % 2 === 0 ? end : end - 1;
+        for (let j = i; j < pairEnd; j++) spans[j] = 'ui-span-6';
+      }
+      i = end;
+      continue;
+    }
+    if (b.type === 'table' && b.columns.length <= 6) {
+      let end = i;
+      while (end < blocks.length) {
+        const cur = blocks[end]!;
+        if (cur.type === 'table' && cur.columns.length <= 6) end++;
+        else break;
+      }
+      const count = end - i;
+      if (count >= 2) {
+        const pairEnd = count % 2 === 0 ? end : end - 1;
+        for (let j = i; j < pairEnd; j++) spans[j] = 'ui-span-6-wide';
+      }
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return spans;
 }
 
 function FormBlockView({
@@ -247,7 +303,17 @@ export default function App() {
                 items={block.body.split('\n')}
               />
             );
-          case 'kv':
+          case 'kv': {
+            const useKpiTiles =
+              block.items.length >= 3 && block.items.every((it) => (it.masked ? 8 : it.value.length) <= 48);
+            const toneColor = (tone?: string) =>
+              tone === 'error'
+                ? 'var(--destructive)'
+                : tone === 'warn'
+                  ? 'var(--warning)'
+                  : tone === 'ok'
+                    ? 'var(--success)'
+                    : 'var(--foreground)';
             return (
               <section key={idx} className="ui-card">
                 {block.title && (
@@ -255,34 +321,53 @@ export default function App() {
                     <h2 className="ui-card-title">{block.title}</h2>
                   </div>
                 )}
-                <div
-                  className="ui-card-content"
-                  style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: '6px 12px', fontSize: 12 }}
-                >
-                  {block.items.map((it, ii) => (
-                    <React.Fragment key={ii}>
-                      <div style={{ color: 'var(--muted-foreground)' }}>{it.key}</div>
-                      <div
-                        className="ui-mono"
-                        style={{
-                          fontWeight: 600,
-                          color:
-                            it.tone === 'error'
-                              ? 'var(--destructive)'
-                              : it.tone === 'warn'
-                                ? 'var(--warning)'
-                                : it.tone === 'ok'
-                                  ? 'var(--success)'
-                                  : 'var(--foreground)',
-                        }}
-                      >
-                        {it.masked ? '••••••••' : it.value}
-                      </div>
-                    </React.Fragment>
-                  ))}
-                </div>
+                {useKpiTiles ? (
+                  <div className="ui-card-content">
+                    <div className="ui-kpi-grid">
+                      {block.items.map((it, ii) => (
+                        <div
+                          key={ii}
+                          className="ui-kpi-tile"
+                          style={
+                            it.tone === 'error' || it.tone === 'warn' || it.tone === 'ok'
+                              ? { borderLeft: `2px solid ${toneColor(it.tone)}` }
+                              : undefined
+                          }
+                        >
+                          <div className="ui-kpi-label" title={it.key}>
+                            {it.key}
+                          </div>
+                          <div className="ui-kpi-value" style={{ color: toneColor(it.tone) }}>
+                            {it.masked ? '••••••••' : it.value}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="ui-card-content"
+                    style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: '6px 12px', fontSize: 12 }}
+                  >
+                    {block.items.map((it, ii) => (
+                      <React.Fragment key={ii}>
+                        <div style={{ color: 'var(--muted-foreground)' }}>{it.key}</div>
+                        <div
+                          className="ui-mono"
+                          style={{
+                            fontWeight: 600,
+                            color: toneColor(it.tone),
+                          }}
+                        >
+                          {it.masked ? '••••••••' : it.value}
+                        </div>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                )}
               </section>
             );
+          }
           case 'table':
             return (
               <section key={idx} className="ui-card">
@@ -525,7 +610,18 @@ export default function App() {
 
       {approval}
 
-      {doc.blocks.map((block, idx) => renderBlock(block, idx))}
+      {(() => {
+        const spans = computeBlockSpans(doc.blocks);
+        return (
+          <div className="ui-dashboard-grid">
+            {doc.blocks.map((block, idx) => (
+              <div key={idx} className={spans[idx]}>
+                {renderBlock(block, idx)}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       {data?.lastAction && (
         <AlertBanner

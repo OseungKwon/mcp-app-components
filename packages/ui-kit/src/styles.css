@@ -133,10 +133,11 @@ body {
 
 /* Layout Shell */
 .ui-shell {
-  padding: 12px;
+  container-type: inline-size;
+  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .ui-header {
@@ -178,7 +179,7 @@ body {
 }
 
 .ui-card-header {
-  padding: 12px 12px 0;
+  padding: 8px 10px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -187,23 +188,23 @@ body {
 
 .ui-card-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .ui-card-description {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted-foreground);
 }
 
 .ui-card-content {
-  padding: 12px;
+  padding: 8px 10px 10px;
 }
 
 .ui-card-footer {
-  padding: 0 12px 12px;
+  padding: 0 10px 10px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -422,6 +423,72 @@ body {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
+/* Dashboard Dense Grid (Container-Query Responsive) */
+.ui-dashboard-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.ui-span-12,
+.ui-span-6,
+.ui-span-6-wide {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+@container (min-width: 520px) {
+  .ui-dashboard-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .ui-span-6 {
+    grid-column: span 6;
+  }
+}
+
+@container (min-width: 680px) {
+  .ui-span-6-wide {
+    grid-column: span 6;
+  }
+}
+
+/* KPI Stat Tiles */
+.ui-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 6px;
+}
+
+.ui-kpi-tile {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ui-kpi-label {
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-kpi-value {
+  font-size: 13px;
+  font-weight: 600;
+  font-family: var(--font-mono-ui);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
 /* Data Table (shadcn Table) */
 .ui-table-wrap {
   width: 100%;
@@ -433,13 +500,13 @@ body {
 .ui-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 
 .ui-table thead th {
   text-align: left;
-  padding: 7px 10px;
+  padding: 5px 8px;
   font-size: 11px;
   font-weight: 500;
   color: var(--muted-foreground);
@@ -449,7 +516,7 @@ body {
 }
 
 .ui-table tbody td {
-  padding: 7px 10px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
