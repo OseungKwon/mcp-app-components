@@ -10,6 +10,22 @@
   <img alt="mcp-app-components Architecture" src="./docs/assets/architecture.png" width="100%">
 </picture>
 
+## 미리보기
+
+대화 안에서 바로 장애를 확인하고, 승인 후 조치 결과까지 다음 턴으로 이어지는 실제 흐름입니다.
+
+**1. 선언형 대시보드로 알림 즉시 확인 (`view`)** — 별도 React 빌드 없이 JSON만으로 전일·전주 비교 지표, 2열 차트, Pod 표를 한 화면에 표시합니다.
+
+<img alt="Datadog CPU 알림 대시보드 (view)" src="./docs/assets/demo-datadog-alert.png" width="100%">
+
+**2. 실행 전 위험 명령 검토 (`command_review`)** — AI 설명, 서버 확인, 예상 Diff, 영향 대상, 롤백 명령을 확인하고 1회 승인합니다.
+
+<img alt="Command Reviewer 승인 카드" src="./docs/assets/demo-command-review.png" width="100%">
+
+**3. 실행 결과 자동 동기화** — 승인 실행 결과가 채팅 다음 턴 컨텍스트로 바로 전달됩니다.
+
+<img alt="Command Reviewer 실행 결과 동기화" src="./docs/assets/demo-command-result.png" width="100%">
+
 ## 주요 기능
 
 ### 1. 선언형 UI (`view`)
@@ -127,6 +143,8 @@ codex mcp add mcp-app-components -- npx -y mcp-app-components@latest
 - *"`kubectl rollout restart deployment/api -n production` 실행 전에 `command_review`로 검토해줘"*
 
 읽기 전용 도구(`view`, `settings`, `ui_state`, `get_ui_payload` 및 `prepare`/`execute` 없는 `presenter` 컴포넌트)는 MCP 표준 `readOnlyHint: true` annotations를 노출하므로, 이를 지원하는 호스트에서는 반복 확인 창을 줄일 수 있습니다.
+
+내장 UI 라벨은 기본 영문(`en`)이며 `LANG`/`LC_ALL`/`LC_MESSAGES`가 한국어면 자동으로 `ko`를 선택합니다. MCP 서버 `env`에 `MCP_APP_COMPONENTS_LANG=en` 또는 `ko`를 넣어 직접 고정할 수도 있습니다.
 
 ### 소스에서 직접 빌드
 

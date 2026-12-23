@@ -10,6 +10,22 @@ An MCP server and component runtime built on `@modelcontextprotocol/ext-apps` (M
   <img alt="mcp-app-components Architecture" src="./docs/assets/architecture.png" width="100%">
 </picture>
 
+## Screenshots
+
+A real incident response flow inside the chat — zero custom React code for the dashboard, gated one-time approval for the fix:
+
+**1. Investigate alerts with declarative UI (`view`)** — Datadog CPU > 80% alert compared against yesterday and last week.
+
+<img alt="Datadog CPU alert dashboard rendered by view" src="./docs/assets/demo-datadog-alert.png" width="100%">
+
+**2. Review risky commands before running (`command_review`)** — AI explanation, server check, diff preview, impact, and rollback command before approving.
+
+<img alt="Command Reviewer approval card" src="./docs/assets/demo-command-review.png" width="100%">
+
+**3. Approve once and sync results back to chat** — Execution output attaches directly to the next turn.
+
+<img alt="Command Reviewer execution result synced back to chat" src="./docs/assets/demo-command-result.png" width="100%">
+
 ## Features
 
 ### 1. Declarative UI (`view`)
@@ -127,6 +143,8 @@ Talk to your agent naturally, or name the server/tool explicitly (`mcp-app-compo
 - *"Review `kubectl rollout restart deployment/api -n production` with `command_review`"*
 
 Read-only tools (`view`, `settings`, `ui_state`, `get_ui_payload`, and `presenter` components without `prepare`/`execute`) expose MCP standard `readOnlyHint: true` annotations so supporting hosts can reduce repeated confirmation prompts.
+
+Built-in UI labels default to English (`en`) and auto-detect Korean (`ko`) from `LANG`/`LC_ALL`/`LC_MESSAGES`. You can override this explicitly with `MCP_APP_COMPONENTS_LANG=en` or `MCP_APP_COMPONENTS_LANG=ko` in your MCP server `env`.
 
 ### From source
 
