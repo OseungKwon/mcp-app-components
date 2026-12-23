@@ -1,0 +1,17 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors: []
+  categories:
+    - title: 새 기능
+      labels:
+        - feat
+        - enhancement
+    - title: 버그 수정
+      labels:
+        - fix
+        - bug
+    - title: 개선 · 기타
+      labels:
+        - '*'
