@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Read and verify version
+        id: version
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          SERVER_VERSION=$(node -p "require('./server.json').version")
+          echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$PKG_VERSION" >> "$GITHUB_OUTPUT"
+          if [ "$PKG_VERSION" != "$SERVER_VERSION" ]; then
+            echo "Version mismatch: package.json ($PKG_VERSION) != server.json ($SERVER_VERSION)" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$PKG_VERSION" ]; then
+            echo "Tag mismatch: $GITHUB_REF_NAME != v$PKG_VERSION" >&2
+            exit 1
+          fi
+
+      - name: Install, build, typecheck, and test
+        run: |
+          npm ci
+          npm run build
+          npm run typecheck
+          npm test
+
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          if npm view "mcp-app-components@${VERSION}" version >/dev/null 2>&1; then
+            echo "mcp-app-components@${VERSION} is already published on npm. Skipping npm publish."
+            exit 0
+          fi
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "NPM_TOKEN not set; using npm OIDC Trusted Publishing."
+            npm install -g npm@latest
+            npm publish --access public --provenance
+          else
+            npm publish --access public --provenance
+          fi
+
+      - name: Publish to Official MCP Registry
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar -xz -C /tmp mcp-publisher
+          /tmp/mcp-publisher login github-oidc
+          /tmp/mcp-publisher publish
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists. Skipping."
+            exit 0
+          fi
+          gh release create "$TAG" --title "$TAG" --generate-notes
