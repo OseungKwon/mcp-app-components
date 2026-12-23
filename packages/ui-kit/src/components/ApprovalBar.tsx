@@ -1,10 +1,20 @@
 import React, { useState } from 'react';
 import type { ApprovalReviewCard } from '../bridge/useAgentUiBridge.js';
+import { uiPick, type UiLocale } from '../i18n.js';
 import { DiffView } from './DiffView.js';
 import { ProvenanceBadge } from './ProvenanceBadge.js';
 
-function CopyButton({ text, label = '복사' }: { text: string; label?: string }) {
+function CopyButton({
+  text,
+  label,
+  locale = 'en',
+}: {
+  text: string;
+  label?: string;
+  locale?: UiLocale;
+}) {
   const [copied, setCopied] = useState(false);
+  const textLabel = label ?? uiPick(locale, 'Copy', '복사');
   return (
     <button
       type="button"
@@ -17,7 +27,7 @@ function CopyButton({ text, label = '복사' }: { text: string; label?: string }
         });
       }}
     >
-      {copied ? '복사됨' : label}
+      {copied ? uiPick(locale, 'Copied', '복사됨') : textLabel}
     </button>
   );
 }
@@ -33,6 +43,7 @@ export function ApprovalBar({
   fullscreen = false,
   maxHeight,
   onToggleFullscreen,
+  locale = 'en',
   children,
 }: {
   planId: string;
@@ -48,6 +59,7 @@ export function ApprovalBar({
   maxHeight?: number;
   /** 호스트가 넓은 화면을 지원할 때만 넘긴다. 없으면 버튼을 그리지 않는다 */
   onToggleFullscreen?: () => void;
+  locale?: UiLocale;
   /** 자세히 보기 안에 넣을 추가 블록 (전체 소스 등) */
   children?: React.ReactNode;
 }) {
@@ -98,21 +110,31 @@ export function ApprovalBar({
           >
             {reviewCard.risk.level}
           </span>
-          <strong>{reviewCard.summary?.headline ?? '사용자 명시적 승인 대기 중'}</strong>
+          <strong>
+            {reviewCard.summary?.headline ?? uiPick(locale, 'Waiting for explicit approval', '사용자 명시적 승인 대기 중')}
+          </strong>
         </div>
         <span style={{ fontSize: 11, color: 'var(--ui-muted)', whiteSpace: 'nowrap' }}>
-          만료: {new Date(expiresAt).toLocaleTimeString()}
+          {uiPick(locale, 'Expires', '만료')}: {new Date(expiresAt).toLocaleTimeString()}
         </span>
       </div>
 
-      {reviewCard.summary && <SummaryBox summary={reviewCard.summary} />}
+      {reviewCard.summary && <SummaryBox summary={reviewCard.summary} locale={locale} />}
 
       {shownReasons.length > 0 && (
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: 'var(--ui-muted)' }}>
           {shownReasons.map((r, i) => (
             <li key={i}>{r}</li>
           ))}
-          {reasons.length > shownReasons.length && <li>외 {reasons.length - shownReasons.length}건 (자세히 보기)</li>}
+          {reasons.length > shownReasons.length && (
+            <li>
+              {uiPick(
+                locale,
+                `and ${reasons.length - shownReasons.length} more (Show details)`,
+                `외 ${reasons.length - shownReasons.length}건 (자세히 보기)`,
+              )}
+            </li>
+          )}
         </ul>
       )}
 
@@ -127,9 +149,10 @@ export function ApprovalBar({
           }}
         >
           <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>
-            실행 예정 원문 명령 <span className="ui-mono">({planHash.slice(0, 19)}…)</span>
+            {uiPick(locale, 'Command to execute', '실행 예정 원문 명령')}{' '}
+            <span className="ui-mono">({planHash.slice(0, 19)}…)</span>
           </span>
-          <CopyButton text={reviewCard.commandPreview} />
+          <CopyButton text={reviewCard.commandPreview} locale={locale} />
         </div>
         <pre
           className="ui-mono"
@@ -162,12 +185,12 @@ export function ApprovalBar({
         <div style={{ display: 'flex', gap: 6 }}>
           {folded && (
             <button type="button" className="ui-btn" style={{ fontSize: 12 }} onClick={() => setOpen((v) => !v)}>
-              {open ? '접기' : '자세히 보기'}
+              {open ? uiPick(locale, 'Collapse', '접기') : uiPick(locale, 'Show details', '자세히 보기')}
             </button>
           )}
           {onToggleFullscreen && (
             <button type="button" className="ui-btn" style={{ fontSize: 12 }} onClick={onToggleFullscreen}>
-              {fullscreen ? '카드로 보기' : '넓게 보기'}
+              {fullscreen ? uiPick(locale, 'Card view', '카드로 보기') : uiPick(locale, 'Fullscreen', '넓게 보기')}
             </button>
           )}
         </div>
@@ -178,7 +201,7 @@ export function ApprovalBar({
             disabled={busy}
             onClick={() => onCancel(planId)}
           >
-            취소
+            {uiPick(locale, 'Cancel', '취소')}
           </button>
           <button
             type="button"
@@ -186,7 +209,9 @@ export function ApprovalBar({
             disabled={busy}
             onClick={() => onApprove(planId, planHash)}
           >
-            {busy ? '실행 / 호스트 확인 대기 중…' : '승인 및 1회 실행'}
+            {busy
+              ? uiPick(locale, 'Running / awaiting host confirmation…', '실행 / 호스트 확인 대기 중…')
+              : uiPick(locale, 'Approve & run once', '승인 및 1회 실행')}
           </button>
         </div>
       </div>
@@ -195,10 +220,13 @@ export function ApprovalBar({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
-          <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>사이드이펙트</span>
+          <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>
+            {uiPick(locale, 'Side effects', '사이드이펙트')}
+          </span>
           <ProvenanceBadge
             provenance={reviewCard.sideEffects.provenance}
             sourceLabel={reviewCard.sideEffects.sourceLabel}
+            locale={locale}
           />
         </div>
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12 }}>
@@ -211,10 +239,13 @@ export function ApprovalBar({
       {reviewCard.diff?.value && (
         <div>
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
-            <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>변경 Diff</span>
+            <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>
+              {uiPick(locale, 'Diff preview', '변경 Diff')}
+            </span>
             <ProvenanceBadge
               provenance={reviewCard.diff.provenance}
               sourceLabel={reviewCard.diff.sourceLabel}
+              locale={locale}
             />
           </div>
           <DiffView diff={reviewCard.diff.value} />
@@ -236,13 +267,16 @@ export function ApprovalBar({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-              <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>롤백 명령</span>
+              <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>
+                {uiPick(locale, 'Rollback command', '롤백 명령')}
+              </span>
               <ProvenanceBadge
                 provenance={reviewCard.rollback.provenance}
                 sourceLabel={reviewCard.rollback.sourceLabel}
+                locale={locale}
               />
             </div>
-            {reviewCard.rollback.value && <CopyButton text={reviewCard.rollback.value} />}
+            {reviewCard.rollback.value && <CopyButton text={reviewCard.rollback.value} locale={locale} />}
           </div>
           {reviewCard.rollback.value ? (
             <pre
@@ -257,7 +291,9 @@ export function ApprovalBar({
               {reviewCard.rollback.value}
             </pre>
           ) : (
-            <div style={{ fontSize: 12, color: 'var(--ui-muted)' }}>자동 롤백 불가</div>
+            <div style={{ fontSize: 12, color: 'var(--ui-muted)' }}>
+              {uiPick(locale, 'No automatic rollback', '자동 롤백 불가')}
+            </div>
           )}
         </div>
       )}
@@ -277,14 +313,17 @@ export function ApprovalBar({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-            <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>예상 비용</span>
+            <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>
+              {uiPick(locale, 'Estimated cost', '예상 비용')}
+            </span>
             <ProvenanceBadge
               provenance={reviewCard.costEstimate.provenance}
               sourceLabel={reviewCard.costEstimate.sourceLabel}
+              locale={locale}
             />
           </div>
           <div style={{ fontSize: 12, fontWeight: 600 }}>
-            {reviewCard.costEstimate.value ?? '산출 불가'}
+            {reviewCard.costEstimate.value ?? uiPick(locale, 'Unavailable', '산출 불가')}
           </div>
         </div>
       )}
@@ -297,7 +336,13 @@ export function ApprovalBar({
 }
 
 /** AI 설명(에이전트가 쓴 글)과 서버 확인(코드에서 직접 찾은 사실)을 나란히 보여 준다. 접힌 상태에서도 보인다. */
-function SummaryBox({ summary }: { summary: NonNullable<ApprovalReviewCard['summary']> }) {
+function SummaryBox({
+  summary,
+  locale,
+}: {
+  summary: NonNullable<ApprovalReviewCard['summary']>;
+  locale: UiLocale;
+}) {
   const { explanation, check } = summary;
   const mismatch = check.status === 'mismatch';
   const label = { fontSize: 11, color: 'var(--ui-muted)', marginBottom: 2 } as const;
@@ -315,19 +360,27 @@ function SummaryBox({ summary }: { summary: NonNullable<ApprovalReviewCard['summ
             fontWeight: 600,
           }}
         >
-          ⚠️ AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요.
+          {uiPick(
+            locale,
+            '⚠️ AI explanation differs from the actual code. Review carefully before approving.',
+            '⚠️ AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요.',
+          )}
         </div>
       )}
       <div>
-        <div style={label}>AI 설명 · 에이전트가 쓴 글</div>
-        <div style={{ fontSize: 13, lineHeight: 1.5 }}>{explanation ?? '(설명 없음)'}</div>
+        <div style={label}>{uiPick(locale, 'AI explanation · written by agent', 'AI 설명 · 에이전트가 쓴 글')}</div>
+        <div style={{ fontSize: 13, lineHeight: 1.5 }}>
+          {explanation ?? uiPick(locale, '(No explanation)', '(설명 없음)')}
+        </div>
       </div>
       <div>
         <div style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
-          서버 확인
+          {uiPick(locale, 'Server check', '서버 확인')}
           {check.status !== 'unchecked' && (
             <span style={{ color: mismatch ? 'var(--ui-danger)' : 'var(--ui-accent)', fontWeight: 600 }}>
-              {mismatch ? '✗ AI 설명과 달라요' : '✓ AI 설명과 같아요'}
+              {mismatch
+                ? uiPick(locale, '✗ Differs from AI explanation', '✗ AI 설명과 달라요')
+                : uiPick(locale, '✓ Matches AI explanation', '✓ AI 설명과 같아요')}
             </span>
           )}
         </div>

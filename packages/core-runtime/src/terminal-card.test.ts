@@ -8,6 +8,8 @@ import {
 } from './adapters/terminal-card.js';
 import { parseUiDocument } from './ui-document.js';
 
+process.env.MCP_APP_COMPONENTS_LANG = 'ko';
+
 test('renderTerminalCard renders open-right Unicode box and strips ANSI escapes', () => {
   const card = renderTerminalCard({
     header: '\u001b[31m[HIGH]\u001b[0m 테스트 카드',

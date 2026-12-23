@@ -1,5 +1,5 @@
 import type { UiBlock, UiChartSeries, UiDocument, UiFormBlock } from '@agent-ui/core-runtime/protocol';
-import { AlertBanner, ApprovalBar, DiffView, JsonTree, useAgentUiBridge } from '@agent-ui/ui-kit';
+import { AlertBanner, ApprovalBar, DiffView, JsonTree, uiPick, useAgentUiBridge, type UiLocale } from '@agent-ui/ui-kit';
 import React, { useState } from 'react';
 
 const SERIES_COLORS: Record<string, string> = {
@@ -31,15 +31,32 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
   const maxVal = allVals.length ? Math.max(...allVals) : 1;
   const span = maxVal - minVal || 1;
   const width = 560;
-  const height = 150;
-  const padX = 12;
-  const padY = 14;
+  const height = 120;
+  const padX = 8;
+  const padY = 12;
+  const baseY = height - padY;
+
+  const singleSeries = series.length === 1 ? series[0] : undefined;
+  const singleColor =
+    singleSeries && ((singleSeries.color && SERIES_COLORS[singleSeries.color]) || DEFAULT_COLORS[0]!);
+  const singleAreaPts =
+    singleSeries && singleSeries.values.length > 1
+      ? [
+          `${padX},${baseY}`,
+          ...singleSeries.values.map((v, i) => {
+            const x = padX + (i / (singleSeries.values.length - 1)) * (width - padX * 2);
+            const y = baseY - ((v - minVal) / span) * (height - padY * 2);
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          }),
+          `${width - padX},${baseY}`,
+        ].join(' ')
+      : null;
 
   return (
-    <section className="ui-card">
-      <div className="ui-card-header" style={{ flexWrap: 'wrap' }}>
+    <section className="ui-card" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <div className="ui-card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <h2 className="ui-card-title">{title}</h2>
-        <div style={{ display: 'flex', gap: 10, fontSize: 11, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, fontSize: 11, flexWrap: 'wrap' }}>
           {series.map((s, idx) => {
             const color = (s.color && SERIES_COLORS[s.color]) || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!;
             const last = s.values[s.values.length - 1] ?? 0;
@@ -57,8 +74,8 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
         </div>
       </div>
 
-      <div className="ui-card-content">
-        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 150, display: 'block' }}>
+      <div className="ui-card-content" style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 120, display: 'block' }}>
           {[0, 0.5, 1].map((t) => {
             const y = padY + t * (height - padY * 2);
             return (
@@ -74,6 +91,9 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
               />
             );
           })}
+          {singleAreaPts && singleColor && (
+            <polygon points={singleAreaPts} fill={singleColor} fillOpacity={0.06} />
+          )}
           {series.map((s, idx) => {
             const color = (s.color && SERIES_COLORS[s.color]) || DEFAULT_COLORS[idx % DEFAULT_COLORS.length]!;
             const pts = s.values
@@ -82,7 +102,7 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
                   s.values.length === 1
                     ? width / 2
                     : padX + (i / (s.values.length - 1)) * (width - padX * 2);
-                const y = height - padY - ((v - minVal) / span) * (height - padY * 2);
+                const y = baseY - ((v - minVal) / span) * (height - padY * 2);
                 return `${x.toFixed(1)},${y.toFixed(1)}`;
               })
               .join(' ');
@@ -117,13 +137,35 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
   );
 }
 
+function computeBlockSpans(blocks: UiBlock[]): string[] {
+  const spans = new Array<string>(blocks.length).fill('ui-span-12');
+  let i = 0;
+  while (i < blocks.length) {
+    if (blocks[i]!.type === 'chart') {
+      let end = i;
+      while (end < blocks.length && blocks[end]!.type === 'chart') end++;
+      const count = end - i;
+      if (count >= 2) {
+        const pairEnd = count % 2 === 0 ? end : end - 1;
+        for (let j = i; j < pairEnd; j++) spans[j] = 'ui-span-6';
+      }
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return spans;
+}
+
 function FormBlockView({
   block,
   busy,
+  locale,
   onSubmit,
 }: {
   block: UiFormBlock;
   busy: boolean;
+  locale: UiLocale;
   onSubmit: (actionId: string, values: Record<string, unknown>, note?: string) => void;
 }) {
   const [values, setValues] = useState<Record<string, string | boolean>>(() => {
@@ -216,7 +258,7 @@ function FormBlockView({
       </div>
       <div className="ui-card-footer">
         <button type="submit" className="ui-btn ui-btn-primary" disabled={busy}>
-          {busy ? '전송 중…' : (block.submitLabel ?? '제출')}
+          {busy ? uiPick(locale, 'Submitting…', '전송 중…') : (block.submitLabel ?? uiPick(locale, 'Submit', '제출'))}
         </button>
       </div>
     </form>
@@ -224,13 +266,13 @@ function FormBlockView({
 }
 
 export default function App() {
-  const { data, busy, error, syncedMessage, submitAction, client, runAction, display, toggleFullscreen } = useAgentUiBridge<
+  const { data, busy, error, syncedMessage, locale, submitAction, client, runAction, display, toggleFullscreen } = useAgentUiBridge<
     unknown,
     { document?: UiDocument }
   >('universal');
   const doc = data?.uiPayload?.document;
   const pendingPlan = data?.pendingPlan;
-  const cardTitle = doc?.title ?? data?.componentId ?? '승인 카드';
+  const cardTitle = doc?.title ?? data?.componentId ?? uiPick(locale, 'Approval card', '승인 카드');
 
   const renderBlock = (block: UiBlock, idx: number | string): React.ReactNode => {
         switch (block.type) {
@@ -245,7 +287,17 @@ export default function App() {
                 items={block.body.split('\n')}
               />
             );
-          case 'kv':
+          case 'kv': {
+            const useKpiTiles =
+              block.items.length >= 3 && block.items.every((it) => (it.masked ? 8 : it.value.length) <= 48);
+            const toneColor = (tone?: string) =>
+              tone === 'error'
+                ? 'var(--destructive)'
+                : tone === 'warn'
+                  ? 'var(--warning)'
+                  : tone === 'ok'
+                    ? 'var(--success)'
+                    : 'var(--foreground)';
             return (
               <section key={idx} className="ui-card">
                 {block.title && (
@@ -253,34 +305,62 @@ export default function App() {
                     <h2 className="ui-card-title">{block.title}</h2>
                   </div>
                 )}
-                <div
-                  className="ui-card-content"
-                  style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: '6px 12px', fontSize: 12 }}
-                >
-                  {block.items.map((it, ii) => (
-                    <React.Fragment key={ii}>
-                      <div style={{ color: 'var(--muted-foreground)' }}>{it.key}</div>
-                      <div
-                        className="ui-mono"
-                        style={{
-                          fontWeight: 600,
-                          color:
-                            it.tone === 'error'
-                              ? 'var(--destructive)'
-                              : it.tone === 'warn'
-                                ? 'var(--warning)'
-                                : it.tone === 'ok'
-                                  ? 'var(--success)'
-                                  : 'var(--foreground)',
-                        }}
-                      >
-                        {it.masked ? '••••••••' : it.value}
-                      </div>
-                    </React.Fragment>
-                  ))}
-                </div>
+                {useKpiTiles ? (
+                  <div className="ui-card-content">
+                    <div
+                      className="ui-kpi-grid"
+                      data-cols={
+                        block.items.length === 4 || block.items.length === 8
+                          ? '4'
+                          : block.items.length % 3 === 0 || block.items.length >= 5
+                            ? '3'
+                            : '2'
+                      }
+                    >
+                      {block.items.map((it, ii) => {
+                        const hasDot = it.tone === 'error' || it.tone === 'warn' || it.tone === 'ok';
+                        return (
+                          <div key={ii} className="ui-kpi-tile">
+                            <div className="ui-kpi-label" title={it.key}>
+                              {hasDot && (
+                                <span
+                                  className="ui-kpi-dot"
+                                  style={{ background: toneColor(it.tone) }}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span>{it.key}</span>
+                            </div>
+                            <div className="ui-kpi-value">{it.masked ? '••••••••' : it.value}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="ui-card-content"
+                    style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: '6px 12px', fontSize: 12 }}
+                  >
+                    {block.items.map((it, ii) => (
+                      <React.Fragment key={ii}>
+                        <div style={{ color: 'var(--muted-foreground)' }}>{it.key}</div>
+                        <div
+                          className="ui-mono"
+                          style={{
+                            fontWeight: 600,
+                            color: toneColor(it.tone),
+                          }}
+                        >
+                          {it.masked ? '••••••••' : it.value}
+                        </div>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                )}
               </section>
             );
+          }
           case 'table':
             return (
               <section key={idx} className="ui-card">
@@ -332,12 +412,16 @@ export default function App() {
                 )}
                 <div className="ui-card-content">
                   {parsedJson !== undefined ? (
-                    <JsonTree data={parsedJson} />
+                    <JsonTree data={parsedJson} locale={locale} />
                   ) : block.collapsed ? (
                     // 긴 원문 소스 등: 처음엔 접어 두고 필요할 때 펼친다
                     <details>
                       <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--ui-muted)' }}>
-                        {block.content.split('\n').length}줄 펼쳐 보기
+                        {uiPick(
+                          locale,
+                          `Show ${block.content.split('\n').length} lines`,
+                          `${block.content.split('\n').length}줄 펼쳐 보기`,
+                        )}
                       </summary>
                       <pre className="ui-code" style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>
                         {block.content}
@@ -402,6 +486,7 @@ export default function App() {
                 key={idx}
                 block={block}
                 busy={busy}
+                locale={locale}
                 onSubmit={(actionId, values, note) => void submitAction(actionId, values, note)}
               />
             );
@@ -417,6 +502,7 @@ export default function App() {
         expiresAt={pendingPlan.expiresAt}
         reviewCard={pendingPlan.reviewCard}
         busy={busy}
+        locale={locale}
         fullscreen={display.mode === 'fullscreen'}
         maxHeight={display.maxHeight}
         onToggleFullscreen={display.canFullscreen ? () => void toggleFullscreen() : undefined}
@@ -425,9 +511,19 @@ export default function App() {
             const next = await client.approvePlan(planId, planHash);
             const result = next.summary ? JSON.stringify(next.summary).slice(0, 2000) : '';
             // 메시지가 입력창에 머물러도 다음 턴에 모델이 승인 사실을 알 수 있게 컨텍스트를 먼저 갱신한다
-            await client.syncContext(`[${cardTitle}] 사용자가 승인해 1회 실행함. 결과: ${result || '(요약 없음)'}`);
+            await client.syncContext(
+              uiPick(
+                locale,
+                `[${cardTitle}] Approved and executed once. Result: ${result || '(no summary)'}`,
+                `[${cardTitle}] 사용자가 승인해 1회 실행함. 결과: ${result || '(요약 없음)'}`,
+              ),
+            );
             await client.sendMessage(
-              `${cardTitle}: 승인한 계획을 1회 실행했어요.${result ? ` 결과: ${result}` : ''} 결과를 확인하고 이어서 진행해 줘.`,
+              uiPick(
+                locale,
+                `${cardTitle}: Approved plan executed once.${result ? ` Result: ${result}` : ''} Please check the result and continue.`,
+                `${cardTitle}: 승인한 계획을 1회 실행했어요.${result ? ` 결과: ${result}` : ''} 결과를 확인하고 이어서 진행해 줘.`,
+              ),
             );
             return next;
           });
@@ -435,8 +531,12 @@ export default function App() {
         onCancel={(planId) => {
           void runAction(async () => {
             const next = await client.cancelPlan(planId);
-            await client.syncContext(`[${cardTitle}] 사용자가 실행을 취소함`);
-            await client.sendMessage(`${cardTitle}: 실행을 취소했어요.`);
+            await client.syncContext(
+              uiPick(locale, `[${cardTitle}] Cancelled by user`, `[${cardTitle}] 사용자가 실행을 취소함`),
+            );
+            await client.sendMessage(
+              uiPick(locale, `${cardTitle}: Execution cancelled.`, `${cardTitle}: 실행을 취소했어요.`),
+            );
             return next;
           });
         }}
@@ -450,7 +550,7 @@ export default function App() {
     if (pendingPlan) {
       return (
         <div className="ui-shell">
-          {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
+          {error && <AlertBanner tone="danger" title={uiPick(locale, 'Error', '오류')} items={[error]} />}
           {approval}
         </div>
       );
@@ -458,7 +558,15 @@ export default function App() {
     return (
       <div className="ui-shell">
         <div className="ui-empty">
-          UI 문서(<code className="ui-mono">view</code>)를 기다리는 중입니다.
+          {locale === 'ko' ? (
+            <>
+              UI 문서(<code className="ui-mono">view</code>)를 기다리는 중입니다.
+            </>
+          ) : (
+            <>
+              Waiting for a UI document (<code className="ui-mono">view</code>).
+            </>
+          )}
         </div>
       </div>
     );
@@ -491,16 +599,27 @@ export default function App() {
         {syncedMessage && <span className="ui-badge ui-badge-info">{syncedMessage}</span>}
       </header>
 
-      {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
+      {error && <AlertBanner tone="danger" title={uiPick(locale, 'Error', '오류')} items={[error]} />}
 
       {approval}
 
-      {doc.blocks.map((block, idx) => renderBlock(block, idx))}
+      {(() => {
+        const spans = computeBlockSpans(doc.blocks);
+        return (
+          <div className="ui-dashboard-grid">
+            {doc.blocks.map((block, idx) => (
+              <div key={idx} className={spans[idx]}>
+                {renderBlock(block, idx)}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       {data?.lastAction && (
         <AlertBanner
           tone="info"
-          title={`제출 완료: ${data.lastAction.actionId}`}
+          title={`${uiPick(locale, 'Submitted', '제출 완료')}: ${data.lastAction.actionId}`}
           items={[
             ...(data.lastAction.note ? [data.lastAction.note] : []),
             ...(data.lastAction.payload ? [JSON.stringify(data.lastAction.payload)] : []),

@@ -1,3 +1,4 @@
+export * from './i18n.js';
 export * from './bridge/useAgentUiBridge.js';
 export * from './components/AlertBanner.js';
 export * from './components/ApprovalBar.js';

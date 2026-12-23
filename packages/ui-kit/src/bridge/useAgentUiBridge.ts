@@ -10,8 +10,9 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 import { useEffect, useMemo, useState } from 'react';
+import { resolveUiLocale, uiPick, type UiLocale } from '../i18n.js';
 
-export type { AgentUiEnvelope, ApprovalReviewCard, Provenance, ProvenancedValue };
+export type { AgentUiEnvelope, ApprovalReviewCard, Provenance, ProvenancedValue, UiLocale };
 
 export type TransportMode = 'mcp-apps' | 'standalone';
 
@@ -43,6 +44,7 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
+  const locale = resolveUiLocale(data?.locale);
 
   useEffect(() => {
     let cancelled = false;
@@ -162,7 +164,7 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
           }
           return extractEnvelope(res);
         }
-        throw new Error('연결된 런타임 호스트가 없습니다.');
+        throw new Error(uiPick(locale, 'No connected runtime host.', '연결된 런타임 호스트가 없습니다.'));
       },
       async approvePlan(planId, planHash) {
         if (mode === 'mcp-apps' && mcpApp) {
@@ -177,7 +179,7 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
           }
           return extractEnvelope(res);
         }
-        throw new Error('연결된 런타임 호스트가 없습니다.');
+        throw new Error(uiPick(locale, 'No connected runtime host.', '연결된 런타임 호스트가 없습니다.'));
       },
       async cancelPlan(planId, reason) {
         if (mode === 'mcp-apps' && mcpApp) {
@@ -192,7 +194,7 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
           }
           return extractEnvelope(res);
         }
-        throw new Error('연결된 런타임 호스트가 없습니다.');
+        throw new Error(uiPick(locale, 'No connected runtime host.', '연결된 런타임 호스트가 없습니다.'));
       },
       async submitAction(actionId, payload, note) {
         if (mode === 'mcp-apps' && mcpApp) {
@@ -214,7 +216,7 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
           }
           return extractEnvelope(res);
         }
-        throw new Error('연결된 런타임 호스트가 없습니다.');
+        throw new Error(uiPick(locale, 'No connected runtime host.', '연결된 런타임 호스트가 없습니다.'));
       },
       async syncContext(text) {
         if (mode === 'mcp-apps' && mcpApp) {
@@ -223,7 +225,7 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
             await mcpApp.updateModelContext({
               content: [{ type: 'text', text }],
             });
-            setSyncedMessage('모델 컨텍스트 동기화됨');
+            setSyncedMessage(uiPick(locale, 'Model context synced', '모델 컨텍스트 동기화됨'));
           }
         }
       },
@@ -236,15 +238,23 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
           if (hostCaps?.message) {
             mcpApp
               .sendMessage({ role: 'user', content: [{ type: 'text', text }] })
-              .then((res) => setSyncedMessage(res.isError ? '결과를 대화에 넘기지 못함' : '결과를 대화에 넘김'))
-              .catch(() => setSyncedMessage('결과를 대화에 넘기지 못함'));
+              .then((res) =>
+                setSyncedMessage(
+                  res.isError
+                    ? uiPick(locale, 'Could not send result to chat', '결과를 대화에 넘기지 못함')
+                    : uiPick(locale, 'Sent result to chat', '결과를 대화에 넘김'),
+                ),
+              )
+              .catch(() =>
+                setSyncedMessage(uiPick(locale, 'Could not send result to chat', '결과를 대화에 넘기지 못함')),
+              );
             return true;
           }
         }
         return false;
       },
     };
-  }, [mode, mcpApp, componentId, data?.sessionId]);
+  }, [mode, mcpApp, componentId, data?.sessionId, locale]);
 
   const runAction = async (fn: () => Promise<AgentUiEnvelope<TSummary, TUiPayload>>, syncNote?: string) => {
     setBusy(true);
@@ -286,6 +296,7 @@ export function useAgentUiBridge<TSummary = unknown, TUiPayload = unknown>(compo
     busy,
     error,
     syncedMessage,
+    locale,
     client,
     runAction,
     submitAction,

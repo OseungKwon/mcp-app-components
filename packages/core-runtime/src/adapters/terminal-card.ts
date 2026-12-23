@@ -1,13 +1,20 @@
+import { pick } from '../i18n.js';
 import type { ApprovalReviewCard, Provenance, RiskSummary, UiBlock, UiDocument } from '../protocol.js';
 
 const RULE_WIDTH = 66;
 
-const PROVENANCE_LABELS: Record<Provenance, string> = {
-  verified: '검증됨',
-  derived: '규칙 도출',
-  estimated: '추정치',
-  unavailable: '확인 불가',
-};
+function getProvenanceLabel(provenance?: Provenance): string {
+  switch (provenance) {
+    case 'verified':
+      return pick('Verified', '검증됨');
+    case 'derived':
+      return pick('Derived', '규칙 도출');
+    case 'estimated':
+      return pick('Estimated', '추정치');
+    default:
+      return pick('Unavailable', '확인 불가');
+  }
+}
 
 const RISK_LABELS: Record<RiskSummary['level'], string> = {
   critical: 'CRITICAL',
@@ -30,7 +37,7 @@ export interface TerminalCardSpec {
 }
 
 export function formatProvenanceBadge(provenance?: Provenance, sourceLabel?: string): string {
-  const label = provenance ? PROVENANCE_LABELS[provenance] : PROVENANCE_LABELS.unavailable;
+  const label = getProvenanceLabel(provenance);
   return sourceLabel ? `[${label} · ${sourceLabel}]` : `[${label}]`;
 }
 
@@ -123,26 +130,43 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
   if (reviewCard.summary) {
     const { explanation, check } = reviewCard.summary;
     if (check.status === 'mismatch') {
-      sections.push({ title: '⚠️ 확인 필요', lines: ['AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요.'] });
+      sections.push({
+        title: pick('⚠️ Action required', '⚠️ 확인 필요'),
+        lines: [
+          pick(
+            'AI explanation differs from the actual code. Review carefully before approving.',
+            'AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요.',
+          ),
+        ],
+      });
     }
-    sections.push({ title: 'AI 설명', badge: '[에이전트가 쓴 글]', lines: [explanation ?? '(없음)'] });
     sections.push({
-      title: '서버 확인',
-      badge: check.status === 'match' ? '[✓ AI 설명과 같아요]' : check.status === 'mismatch' ? '[✗ AI 설명과 달라요]' : undefined,
+      title: pick('AI explanation', 'AI 설명'),
+      badge: pick('[written by agent]', '[에이전트가 쓴 글]'),
+      lines: [explanation ?? pick('(none)', '(없음)')],
+    });
+    sections.push({
+      title: pick('Server check', '서버 확인'),
+      badge:
+        check.status === 'match'
+          ? pick('[✓ Matches AI explanation]', '[✓ AI 설명과 같아요]')
+          : check.status === 'mismatch'
+            ? pick('[✗ Differs from AI explanation]', '[✗ AI 설명과 달라요]')
+            : undefined,
       lines: [check.text],
     });
   }
 
   if (reviewCard.risk.reasons.length > 0) {
     sections.push({
-      title: '위험 사유',
+      title: pick('Risk reasons', '위험 사유'),
       lines: reviewCard.risk.reasons.map((r) => `• ${r}`),
     });
   }
 
   if (reviewCard.sideEffects.value.length > 0) {
     sections.push({
-      title: '사이드이펙트',
+      title: pick('Side effects', '사이드이펙트'),
       badge: formatProvenanceBadge(reviewCard.sideEffects.provenance, reviewCard.sideEffects.sourceLabel),
       lines: reviewCard.sideEffects.value.map((effect) => `• ${effect}`),
     });
@@ -150,20 +174,20 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
 
   if (reviewCard.rollback) {
     sections.push({
-      title: '롤백 명령',
+      title: pick('Rollback command', '롤백 명령'),
       badge: formatProvenanceBadge(reviewCard.rollback.provenance, reviewCard.rollback.sourceLabel),
-      lines: [reviewCard.rollback.value ? `$ ${reviewCard.rollback.value}` : '• 자동 롤백 불가'],
+      lines: [reviewCard.rollback.value ? `$ ${reviewCard.rollback.value}` : `• ${pick('No automatic rollback', '자동 롤백 불가')}`],
     });
   }
 
   sections.push({
-    title: '원문 명령',
+    title: pick('Command', '원문 명령'),
     lines: reviewCard.commandPreview.split('\n').map((l, idx) => (idx === 0 ? `$ ${l}` : `  ${l}`)),
   });
 
   if (reviewCard.diff?.value) {
     sections.push({
-      title: '변경 미리보기 (Diff)',
+      title: pick('Diff preview', '변경 미리보기 (Diff)'),
       badge: formatProvenanceBadge(reviewCard.diff.provenance, reviewCard.diff.sourceLabel),
       lines: reviewCard.diff.value.split('\n'),
     });
@@ -171,9 +195,9 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
 
   if (reviewCard.costEstimate) {
     sections.push({
-      title: '예상 비용',
+      title: pick('Estimated cost', '예상 비용'),
       badge: formatProvenanceBadge(reviewCard.costEstimate.provenance, reviewCard.costEstimate.sourceLabel),
-      lines: [`• ${reviewCard.costEstimate.value ?? '산출 불가'}`],
+      lines: [`• ${reviewCard.costEstimate.value ?? pick('Unavailable', '산출 불가')}`],
     });
   }
 
@@ -182,11 +206,11 @@ export function formatApprovalTerminalCard(params: ApprovalTerminalCardParams): 
   }
 
   return renderTerminalCard({
-    header: `${formatRiskBadge(reviewCard.risk.level)} ${reviewCard.summary?.headline ?? title} · 사용자 승인 대기`,
+    header: `${formatRiskBadge(reviewCard.risk.level)} ${reviewCard.summary?.headline ?? title} · ${pick('Approval pending', '사용자 승인 대기')}`,
     meta: [
-      { label: '계획 ID', value: planId },
-      { label: '검증 해시', value: shortHash },
-      { label: '만료 시각', value: expiresAt },
+      { label: pick('Plan ID', '계획 ID'), value: planId },
+      { label: pick('Verification hash', '검증 해시'), value: shortHash },
+      { label: pick('Expires', '만료 시각'), value: expiresAt },
     ],
     sections,
   });
@@ -210,21 +234,27 @@ export function formatApprovalHeadline(params: Pick<ApprovalTerminalCardParams, 
   const summary = reviewCard.summary;
   if (summary) {
     // 쉬운 말 요약이 있으면 첫 3줄을 「무엇인지 · 서버 확인 · 실행 내용」으로 쓴다 (Claude Code는 3줄만 보여 준다)
-    const first = summary.explanation?.split(/(?<=[.!?。]|요\.?)\s+/)[0] ?? 'AI 설명 없음';
+    const first = summary.explanation?.split(/(?<=[.!?。]|요\.?)\s+/)[0] ?? pick('No AI explanation', 'AI 설명 없음');
     const check =
       summary.check.status === 'mismatch'
-        ? `⚠️ AI 설명과 실제 코드가 달라요 — 서버 확인: ${summary.check.text}`
-        : `서버 확인: ${summary.check.text}${summary.check.status === 'match' ? ' ✓ AI 설명과 같아요' : ''}`;
+        ? pick(
+            `⚠️ AI explanation differs from actual code — Server check: ${summary.check.text}`,
+            `⚠️ AI 설명과 실제 코드가 달라요 — 서버 확인: ${summary.check.text}`,
+          )
+        : pick(
+            `Server check: ${summary.check.text}${summary.check.status === 'match' ? ' ✓ Matches AI explanation' : ''}`,
+            `서버 확인: ${summary.check.text}${summary.check.status === 'match' ? ' ✓ AI 설명과 같아요' : ''}`,
+          );
     return [
       clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${summary.headline ?? title} — ${first}`), 150),
       clip(shortenHome(check), 150),
-      clip(shortenHome(`실행: ${preview.join(' · ')}`), 120),
+      clip(shortenHome(`${pick('Run', '실행')}: ${preview.join(' · ')}`), 120),
     ];
   }
   return [
-    clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${title} — 실행: ${preview.join(' · ')}`), 150),
-    clip(shortenHome(`위험: ${reviewCard.risk.reasons.join(' / ') || '없음'}`), 150),
-    clip(shortenHome(`변경: ${reviewCard.sideEffects.value.join(', ') || '없음'}`), 120),
+    clip(shortenHome(`${formatRiskBadge(reviewCard.risk.level)} ${title} — ${pick('Run', '실행')}: ${preview.join(' · ')}`), 150),
+    clip(shortenHome(`${pick('Risk', '위험')}: ${reviewCard.risk.reasons.join(' / ') || pick('none', '없음')}`), 150),
+    clip(shortenHome(`${pick('Changes', '변경')}: ${reviewCard.sideEffects.value.join(', ') || pick('none', '없음')}`), 120),
   ];
 }
 
@@ -238,18 +268,25 @@ export function formatElicitationPrompt(params: ApprovalTerminalCardParams): str
     const { explanation, check } = reviewCard.summary;
     const firstSentence = explanation?.split(/(?<=[.!?。]|요\.?)\s+/)[0] ?? '';
     if (explanation && explanation !== firstSentence) {
-      lines.push(`AI 설명: ${shortenHome(explanation)}`);
+      lines.push(`${pick('AI explanation', 'AI 설명')}: ${shortenHome(explanation)}`);
     }
     if (check.status === 'mismatch') {
-      lines.push(`확인 필요: AI 설명과 실제 코드가 달라요 (${shortenHome(check.text)})`);
+      lines.push(
+        pick(
+          `Action required: AI explanation differs from actual code (${shortenHome(check.text)})`,
+          `확인 필요: AI 설명과 실제 코드가 달라요 (${shortenHome(check.text)})`,
+        ),
+      );
     }
   }
   if (reviewCard.summary && reviewCard.sideEffects.value.length > 0) {
-    lines.push('변경:');
+    lines.push(`${pick('Changes', '변경')}:`);
     lines.push(...reviewCard.sideEffects.value.map((effect) => `  • ${shortenHome(effect)}`));
   }
   if (reviewCard.rollback) {
-    lines.push(`롤백: ${reviewCard.rollback.value ? shortenHome(reviewCard.rollback.value) : '자동 롤백 불가'}`);
+    lines.push(
+      `${pick('Rollback', '롤백')}: ${reviewCard.rollback.value ? shortenHome(reviewCard.rollback.value) : pick('No automatic rollback', '자동 롤백 불가')}`,
+    );
   }
   if (reviewCard.summary || reviewCard.rollback) {
     lines.push('');
@@ -266,7 +303,7 @@ export function formatElicitationPrompt(params: ApprovalTerminalCardParams): str
   }
 
   if (reviewCard.costEstimate) {
-    lines.push(`예상 비용: ${reviewCard.costEstimate.value ?? '산출 불가'}`);
+    lines.push(`${pick('Estimated cost', '예상 비용')}: ${reviewCard.costEstimate.value ?? pick('Unavailable', '산출 불가')}`);
   }
 
   if (reviewCard.details && reviewCard.details.length > 0) {
@@ -283,7 +320,12 @@ export function formatElicitationPrompt(params: ApprovalTerminalCardParams): str
 
   const expiry = expiresAt.length >= 16 ? `${expiresAt.slice(11, 16)} UTC` : expiresAt;
   lines.push('');
-  lines.push(`${planId} · 만료 ${expiry} · 승인 시 1회 실행`);
+  lines.push(
+    pick(
+      `${planId} · Expires ${expiry} · Approving runs once`,
+      `${planId} · 만료 ${expiry} · 승인 시 1회 실행`,
+    ),
+  );
 
   return lines.join('\n');
 }
@@ -528,7 +570,7 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
       metaParts.push(`${stripAnsi(m.key)}: \`${stripAnsi(m.value)}\``);
     }
   }
-  if (sessionId) metaParts.push(`세션 ID: \`${stripAnsi(sessionId)}\``);
+  if (sessionId) metaParts.push(`${pick('Session ID', '세션 ID')}: \`${stripAnsi(sessionId)}\``);
   if (metaParts.length > 0) {
     parts.push(metaParts.join(' · '));
   }
@@ -557,8 +599,8 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
         break;
       }
       case 'kv': {
-        parts.push(`**${stripAnsi(block.title ?? '항목')}**`);
-        parts.push('| 항목 | 값 |');
+        parts.push(`**${stripAnsi(block.title ?? pick('Items', '항목'))}**`);
+        parts.push(`| ${pick('Key', '항목')} | ${pick('Value', '값')} |`);
         parts.push('| --- | --- |');
         for (const item of block.items) {
           const val = item.masked ? '••••••••' : item.value;
@@ -575,7 +617,7 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
         break;
       }
       case 'table': {
-        parts.push(`**${stripAnsi(block.title ?? '표')} [${block.rows.length} rows]**`);
+        parts.push(`**${stripAnsi(block.title ?? pick('Table', '표'))} [${block.rows.length} rows]**`);
         parts.push(`| ${block.columns.map(escapeMdCell).join(' | ')} |`);
         parts.push(`| ${block.columns.map(() => '---').join(' | ')} |`);
         for (const row of block.rows) {
@@ -585,7 +627,7 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
       }
       case 'code': {
         const lang = block.language ?? 'text';
-        const title = block.title ? `${stripAnsi(block.title)} [${lang}]` : `코드 / 로그 [${lang}]`;
+        const title = block.title ? `${stripAnsi(block.title)} [${lang}]` : `${pick('Code / Logs', '코드 / 로그')} [${lang}]`;
         parts.push(`**${title}**`);
         parts.push(`\`\`\`${lang}`);
         parts.push(block.content.split('\n').slice(0, 40).map(stripAnsi).join('\n'));
@@ -593,14 +635,14 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
         break;
       }
       case 'diff': {
-        parts.push(`**${stripAnsi(block.title ?? '변경 사항 (Diff)')}**`);
+        parts.push(`**${stripAnsi(block.title ?? pick('Changes (Diff)', '변경 사항 (Diff)'))}**`);
         parts.push('```diff');
         parts.push(block.lines.map(stripAnsi).join('\n'));
         parts.push('```');
         break;
       }
       case 'callout': {
-        const heading = `${stripAnsi(block.title ?? '안내')} ${formatStatusTag(block.tone)}`;
+        const heading = `${stripAnsi(block.title ?? pick('Notice', '안내'))} ${formatStatusTag(block.tone)}`;
         const bodyLines = stripAnsi(block.body).split('\n');
         parts.push(`> **${heading}**`);
         for (const line of bodyLines) {
@@ -609,14 +651,14 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
         break;
       }
       case 'actions': {
-        parts.push(`**${stripAnsi(block.title ?? '실행 가능 액션')} [${block.buttons.length} actions]**`);
+        parts.push(`**${stripAnsi(block.title ?? pick('Actions', '실행 가능 액션'))} [${block.buttons.length} actions]**`);
         for (const b of block.buttons) {
           parts.push(`- [${stripAnsi(b.label)}] (actionId: ${stripAnsi(b.id)})`);
         }
         break;
       }
       case 'form': {
-        parts.push(`**${stripAnsi(block.title ?? '입력 폼')} [form]**`);
+        parts.push(`**${stripAnsi(block.title ?? pick('Form', '입력 폼'))} [form]**`);
         for (const f of block.fields) {
           const req = f.required ? '*' : '';
           const kind = f.kind ?? 'text';
@@ -624,7 +666,7 @@ export function renderUiDocumentCard(doc: UiDocument, sessionId?: string): strin
           const opts = f.options && f.options.length > 0 ? ` [${f.options.join(' | ')}]` : '';
           parts.push(`- ${stripAnsi(f.label)}${req} (${stripAnsi(f.name)}: ${kind})${def}${opts}`);
         }
-        parts.push(`- 제출 액션: ${stripAnsi(block.submitLabel ?? '제출')} (actionId: ${stripAnsi(block.actionId)})`);
+        parts.push(`- ${pick('Submit action', '제출 액션')}: ${stripAnsi(block.submitLabel ?? pick('Submit', '제출'))} (actionId: ${stripAnsi(block.actionId)})`);
         break;
       }
     }

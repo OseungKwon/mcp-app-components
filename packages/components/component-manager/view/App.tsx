@@ -1,5 +1,5 @@
 import type { UiBlock, UiDocument } from '@agent-ui/core-runtime/protocol';
-import { AlertBanner, DiffView, useAgentUiBridge } from '@agent-ui/ui-kit';
+import { AlertBanner, DiffView, uiPick, useAgentUiBridge, type UiLocale } from '@agent-ui/ui-kit';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 interface CatalogItem {
@@ -80,7 +80,7 @@ function ToggleSwitch({
   );
 }
 
-function renderPreviewBlock(block: UiBlock, index: number) {
+function renderPreviewBlock(block: UiBlock, index: number, locale: UiLocale) {
   switch (block.type) {
     case 'kv':
       return (
@@ -158,7 +158,14 @@ function renderPreviewBlock(block: UiBlock, index: number) {
 
     case 'callout': {
       const tone = block.tone === 'error' ? 'danger' : block.tone === 'warn' ? 'warning' : 'info';
-      return <AlertBanner key={index} tone={tone} title={block.title || '안내'} items={[block.body]} />;
+      return (
+        <AlertBanner
+          key={index}
+          tone={tone}
+          title={block.title || uiPick(locale, 'Notice', '안내')}
+          items={[block.body]}
+        />
+      );
     }
 
     default:
@@ -167,7 +174,7 @@ function renderPreviewBlock(block: UiBlock, index: number) {
 }
 
 export default function App() {
-  const { data, busy, error, syncedMessage, client, runAction, submitAction } = useAgentUiBridge<
+  const { data, busy, error, syncedMessage, locale, client, runAction, submitAction } = useAgentUiBridge<
     unknown,
     ManagerPayload
   >('component-manager');
@@ -251,16 +258,20 @@ export default function App() {
             disabled={busy}
             onClick={() => void callManager('refresh', selected?.id)}
           >
-            {pendingId === '__refresh__' ? '갱신 중...' : '새로고침'}
+            {pendingId === '__refresh__' ? uiPick(locale, 'Refreshing...', '갱신 중...') : uiPick(locale, 'Refresh', '새로고침')}
           </button>
         </div>
       </header>
 
-      {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
+      {error && <AlertBanner tone="danger" title={uiPick(locale, 'Error', '오류')} items={[error]} />}
 
       {!catalog ? (
         <div className="ui-empty">
-          Component Manager 데이터를 불러오는 중이거나 아직 열리지 않았습니다.
+          {uiPick(
+            locale,
+            'Loading Component Manager data...',
+            'Component Manager 데이터를 불러오는 중이거나 아직 열리지 않았습니다.',
+          )}
         </div>
       ) : (
         <>
@@ -274,7 +285,7 @@ export default function App() {
                   data-active={filter === 'all'}
                   onClick={() => setFilter('all')}
                 >
-                  전체 ({items.length})
+                  {uiPick(locale, 'All', '전체')} ({items.length})
                 </button>
                 <button
                   type="button"
@@ -282,7 +293,7 @@ export default function App() {
                   data-active={filter === 'enabled'}
                   onClick={() => setFilter('enabled')}
                 >
-                  활성 ({catalog.enabledCount})
+                  {uiPick(locale, 'Active', '활성')} ({catalog.enabledCount})
                 </button>
                 <button
                   type="button"
@@ -290,14 +301,16 @@ export default function App() {
                   data-active={filter === 'available'}
                   onClick={() => setFilter('available')}
                 >
-                  비활성 ({items.length - catalog.enabledCount})
+                  {uiPick(locale, 'Inactive', '비활성')} ({items.length - catalog.enabledCount})
                 </button>
               </div>
             </div>
 
             {filteredItems.length === 0 ? (
               <div className="ui-card-content">
-                <div className="ui-empty">해당 상태의 컴포넌트가 없습니다.</div>
+                <div className="ui-empty">
+                  {uiPick(locale, 'No components in this state.', '해당 상태의 컴포넌트가 없습니다.')}
+                </div>
               </div>
             ) : (
               <div>
@@ -366,7 +379,9 @@ export default function App() {
                         <ToggleSwitch
                           checked={item.enabled}
                           disabled={busy}
-                          label={`${item.title} ${item.enabled ? '비활성화' : '활성화'}`}
+                          label={`${item.title} ${
+                            item.enabled ? uiPick(locale, 'disable', '비활성화') : uiPick(locale, 'enable', '활성화')
+                          }`}
                           onToggle={() => void callManager(item.enabled ? 'disable' : 'enable', item.id)}
                         />
                       </div>
@@ -426,7 +441,7 @@ export default function App() {
                         </div>
                       )}
                     </div>
-                    {selected.previewDocument.blocks.map((block, idx) => renderPreviewBlock(block, idx))}
+                    {selected.previewDocument.blocks.map((block, idx) => renderPreviewBlock(block, idx, locale))}
                   </div>
                 ) : (
                   <pre className="ui-code">{selected.previewTerminalCard}</pre>
@@ -435,8 +450,14 @@ export default function App() {
                 {confirmDeleteId === selected.id && (
                   <AlertBanner
                     tone="danger"
-                    title="커스텀 컴포넌트 삭제 확인"
-                    items={[`${selected.id} 폴더가 영구 삭제됩니다. '삭제 확정'을 누르면 즉시 제거됩니다.`]}
+                    title={uiPick(locale, 'Confirm custom component deletion', '커스텀 컴포넌트 삭제 확인')}
+                    items={[
+                      uiPick(
+                        locale,
+                        `Folder ${selected.id} will be permanently deleted. Click 'Confirm delete' to remove it immediately.`,
+                        `${selected.id} 폴더가 영구 삭제됩니다. '삭제 확정'을 누르면 즉시 제거됩니다.`,
+                      ),
+                    ]}
                   />
                 )}
               </div>
@@ -451,11 +472,15 @@ export default function App() {
                       void submitAction(
                         'request_edit',
                         { componentId: selected.id, title: selected.title, toolName: selected.toolName },
-                        `[${selected.title}(${selected.id})] 컴포넌트 수정 요청`,
+                        uiPick(
+                          locale,
+                          `[${selected.title}(${selected.id})] Request component edit`,
+                          `[${selected.title}(${selected.id})] 컴포넌트 수정 요청`,
+                        ),
                       )
                     }
                   >
-                    수정 요청
+                    {uiPick(locale, 'Request edit', '수정 요청')}
                   </button>
 
                   {!selected.builtin &&
@@ -467,7 +492,7 @@ export default function App() {
                           disabled={busy}
                           onClick={() => void callManager('delete', selected.id)}
                         >
-                          삭제 확정
+                          {uiPick(locale, 'Confirm delete', '삭제 확정')}
                         </button>
                         <button
                           type="button"
@@ -475,7 +500,7 @@ export default function App() {
                           disabled={busy}
                           onClick={() => setConfirmDeleteId(null)}
                         >
-                          취소
+                          {uiPick(locale, 'Cancel', '취소')}
                         </button>
                       </>
                     ) : (
@@ -485,7 +510,7 @@ export default function App() {
                         disabled={busy}
                         onClick={() => setConfirmDeleteId(selected.id)}
                       >
-                        삭제
+                        {uiPick(locale, 'Delete', '삭제')}
                       </button>
                     ))}
                 </div>
@@ -494,16 +519,24 @@ export default function App() {
                   type="button"
                   className="ui-btn ui-btn-primary ui-btn-sm"
                   disabled={busy || !selected.enabled}
-                  title={selected.enabled ? selected.samplePrompt : '먼저 위 스위치로 활성화하세요'}
+                  title={
+                    selected.enabled
+                      ? selected.samplePrompt
+                      : uiPick(locale, 'Enable this component above first', '먼저 위 스위치로 활성화하세요')
+                  }
                   onClick={() =>
                     void submitAction(
                       'run_sample_prompt',
                       { componentId: selected.id, toolName: selected.toolName, prompt: selected.samplePrompt },
-                      `[${selected.title}] 샘플 실행 요청: ${selected.samplePrompt}`,
+                      uiPick(
+                        locale,
+                        `[${selected.title}] Run sample: ${selected.samplePrompt}`,
+                        `[${selected.title}] 샘플 실행 요청: ${selected.samplePrompt}`,
+                      ),
                     )
                   }
                 >
-                  샘플 실행
+                  {uiPick(locale, 'Run sample', '샘플 실행')}
                 </button>
               </div>
             </section>

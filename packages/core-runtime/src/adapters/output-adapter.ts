@@ -4,6 +4,7 @@ import type {
   HostCapabilities,
   RecordedUiAction,
 } from '../types.js';
+import { getLocale, pick } from '../i18n.js';
 import { formatApprovalTerminalCard, renderUiDocumentCard } from './terminal-card.js';
 
 export interface AdaptOutputParams {
@@ -43,7 +44,7 @@ export function adaptToolOutput(params: AdaptOutputParams) {
   } else if (params.pendingPlan) {
     text =
       mode === 'llm-compact'
-        ? `[승인 대기] ${params.pendingPlan.reviewCard.risk.level.toUpperCase()} — ${params.component.title} (planId: ${params.pendingPlan.planId})`
+        ? `[${pick('Approval pending', '승인 대기')}] ${params.pendingPlan.reviewCard.risk.level.toUpperCase()} — ${params.component.title} (planId: ${params.pendingPlan.planId})`
         : formatApprovalTerminalCard({
             title: params.component.title,
             planId: params.pendingPlan.planId,
@@ -56,15 +57,18 @@ export function adaptToolOutput(params: AdaptOutputParams) {
     if (uiDoc) {
       text =
         mode === 'llm-compact'
-          ? `[${(uiDoc.status ?? 'info').toUpperCase()}] ${uiDoc.title}${uiDoc.subtitle ? ` (${uiDoc.subtitle})` : ''} · ${uiDoc.blocks.length}개 블록 렌더링 완료`
+          ? `[${(uiDoc.status ?? 'info').toUpperCase()}] ${uiDoc.title}${uiDoc.subtitle ? ` (${uiDoc.subtitle})` : ''} · ${pick(`Rendered ${uiDoc.blocks.length} blocks`, `${uiDoc.blocks.length}개 블록 렌더링 완료`)}`
           : renderUiDocumentCard(uiDoc, params.sessionId);
     } else {
-      text = `[${params.component.title}] 렌더링 완료 (sessionId: ${params.sessionId})`;
+      text = `[${params.component.title}] ${pick('Rendered', '렌더링 완료')} (sessionId: ${params.sessionId})`;
     }
   }
 
   if (!params.capabilities.supportsUi && params.pendingPlan) {
-    text += `\n\n> 터미널 TUI 오버레이(\`agent-ui-overlay\`) 또는 Elicitation 지원 호스트에서 즉시 승인·실행할 수 있습니다.`;
+    text += pick(
+      `\n\n> Approve and run immediately in the terminal TUI overlay (\`agent-ui-overlay\`) or an Elicitation-capable host.`,
+      `\n\n> 터미널 TUI 오버레이(\`agent-ui-overlay\`) 또는 Elicitation 지원 호스트에서 즉시 승인·실행할 수 있습니다.`,
+    );
   }
 
   const structuredContent: Record<string, unknown> = {
@@ -89,6 +93,7 @@ export function adaptToolOutput(params: AdaptOutputParams) {
     agentUiPayload: {
       componentId: params.component.id,
       sessionId: params.sessionId,
+      locale: getLocale(),
       summary: params.summary,
       uiPayload: params.uiPayload,
       pendingPlan: params.pendingPlan,

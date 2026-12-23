@@ -8,6 +8,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { analyzeComponentSource, buildApprovalSummary, diffLines, findServerFacts } from './component-studio.js';
+
+process.env.MCP_APP_COMPONENTS_LANG = 'ko';
 import { createAgentUiRuntimeServer } from './server.js';
 
 process.env.AGENT_UI_DISABLE_OVERLAY_DISCOVERY = '1';
