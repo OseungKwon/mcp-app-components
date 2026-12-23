@@ -209,6 +209,47 @@ test('E2E CLI host (no UI): model cannot self-approve via approve_action_plan ev
   }
 });
 
+test('E2E CLI host with MCP Elicitation: command_review title and reason lead the prompt instead of the component name', async () => {
+  const pair = await connectTestPair({ elicitation: { form: {} } });
+  let receivedMessage = '';
+  pair.client.setRequestHandler(ElicitRequestSchema, async (req) => {
+    receivedMessage = req.params.message;
+    return { action: 'decline' };
+  });
+
+  try {
+    await pair.client.callTool({
+      name: 'command_review',
+      arguments: {
+        command:
+          'unset AWS_ACCESS_KEY_ID; export AWS_PROFILE=mfa && aws iam create-role --role-name demo-deploy --assume-role-policy-document file:///tmp/trust.json && aws iam put-role-policy --role-name demo-deploy --policy-name demo --policy-document file:///tmp/policy.json',
+        title: '[2/4] 배포 역할 생성',
+        reason: '스택 배포에 쓸 역할을 만든다. 권한은 이름이 demo 로 시작하는 리소스로만 묶는다.',
+        affectedResources: ['IAM 역할 demo-deploy (신규)'],
+        rollbackCommand: 'aws iam delete-role --role-name demo-deploy',
+        dryRun: true,
+        sessionId: 'e2e-elicit-title',
+      },
+    });
+
+    const lines = receivedMessage.split('\n');
+    // 호스트가 앞 몇 줄만 보여 줘도 무엇을 왜 하는지가 보여야 한다
+    assert.ok(lines[0]?.startsWith('[MEDIUM] [2/4] 배포 역할 생성 — 스택 배포에 쓸 역할을 만든다.'), lines[0]);
+    assert.ok(lines[1]?.includes('롤백 있음 (에이전트 제공)'), lines[1]);
+    assert.ok(lines[2]?.startsWith('실행: unset AWS_ACCESS_KEY_ID'), lines[2]);
+    // 영향 대상 · 롤백은 긴 명령 원문보다 앞에 온다
+    const commandAt = receivedMessage.indexOf('  $ unset');
+    assert.ok(commandAt > 0);
+    assert.ok(receivedMessage.indexOf('영향 대상: IAM 역할 demo-deploy (신규)') < commandAt);
+    assert.ok(receivedMessage.indexOf('롤백: aws iam delete-role --role-name demo-deploy') < commandAt);
+    assert.ok(receivedMessage.indexOf('AI 설명: 스택 배포에 쓸 역할을 만든다.') < commandAt);
+    // 영향 대상은 일반 경고(복합 셸 연산자)보다 먼저 나온다
+    assert.ok(receivedMessage.indexOf('영향 대상:') < receivedMessage.indexOf('여러 명령이 연쇄 실행'));
+  } finally {
+    await pair.close();
+  }
+});
+
 test('E2E CLI host with MCP Elicitation: accept (confirm=true) executes plan in one turn', async () => {
   const pair = await connectTestPair({
     elicitation: { form: {} },
@@ -687,6 +728,11 @@ test('E2E custom executor: core never masks secret values that contain command s
         sideEffects: { value: ['배포'], provenance: 'estimated' },
         risk: { level: 'medium', reasons: ['배포 명령'] },
         details: [{ type: 'kv', title: '환경 변수', items: [{ key: 'API_KEY', value: 'supersecret123' }] }],
+        summary: {
+          headline: '배포 supersecret123',
+          explanation: 'API_KEY=supersecret123 로 배포해요.',
+          check: { status: 'unchecked', text: '키 supersecret123 확인' },
+        },
       },
     }),
     execute: async () => ({ summary: { ok: true }, uiPayload: {} }),
@@ -714,6 +760,12 @@ test('E2E custom executor: core never masks secret values that contain command s
       agentUiPayload: { pendingPlan: { reviewCard: { details: unknown[] } } };
     }).agentUiPayload.pendingPlan.reviewCard.details;
     assert.ok(!JSON.stringify(details).includes('supersecret123'), JSON.stringify(details));
+    // 승인 화면 맨 앞에 오는 요약(제목 · 설명 · 서버 확인)도 같은 기준으로 가리고, 상태 값은 그대로 둔다
+    const summary = (res._meta as {
+      agentUiPayload: { pendingPlan: { reviewCard: { summary: { check: { status: string } } } } };
+    }).agentUiPayload.pendingPlan.reviewCard.summary;
+    assert.ok(!JSON.stringify(summary).includes('supersecret123'), JSON.stringify(summary));
+    assert.equal(summary.check.status, 'unchecked');
   } finally {
     await client.close();
     await runtime.server.close();

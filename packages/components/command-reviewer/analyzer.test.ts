@@ -73,6 +73,16 @@ test('prepareCommandAction builds approval reviewCard with masked command and di
   assert.equal(prepared.reviewCard?.risk.level, 'high');
   assert.equal(prepared.reviewCard?.rollback?.value, 'kubectl rollout undo deployment/api -n prod');
   assert.ok(prepared.reviewCard?.diff?.value?.includes('+ LOG_LEVEL=info'));
+  // 제목 · 의도는 승인 화면 맨 앞(summary)에, 서버가 확인한 사실은 check 에 따로 담는다
+  assert.equal(prepared.reviewCard?.summary?.headline, '프로덕션 API 재시작');
+  assert.equal(prepared.reviewCard?.summary?.explanation, '신규 환경변수 반영');
+  assert.equal(prepared.reviewCard?.summary?.check.status, 'unchecked');
+  assert.ok(prepared.reviewCard?.summary?.check.text.includes('롤백 있음 (패턴 추론)'));
+});
+
+test('prepareCommandAction leaves summary empty when the agent gives no title or reason', async () => {
+  const prepared = await prepareCommandAction({ command: 'echo hello', timeoutMs: 30_000, dryRun: true });
+  assert.equal(prepared.reviewCard?.summary, undefined);
 });
 
 test('secret-looking values that contain executable shell code are not masked and escalate to critical', () => {

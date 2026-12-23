@@ -231,3 +231,36 @@ test('elicitation prompt puts what runs, why it is risky and what changes in the
   assert.equal(text.includes('╭─'), false, 'elicitation prompt should avoid box borders');
   assert.equal(text.includes('ctrl+o'), false, 'elicitation prompt should avoid host-specific shortcuts');
 });
+
+test('approval card and prompt put the action title, impact and rollback before a long command', () => {
+  const params = {
+    title: 'Command Reviewer',
+    planId: 'plan_order',
+    planHash: 'hmac-sha256:abc',
+    expiresAt: '2026-12-22T00:00:00.000Z',
+    reviewCard: {
+      commandPreview: `aws iam create-role ${'--x y '.repeat(40)}`,
+      sideEffects: { value: ['영향 대상: IAM 역할 demo (신규)'], provenance: 'derived' as const },
+      rollback: { value: 'aws iam delete-role --role-name demo', provenance: 'derived' as const },
+      risk: { level: 'medium' as const, reasons: ['복합 셸 연산자'] },
+      summary: {
+        headline: '[2/4] 배포 역할 생성',
+        explanation: '역할을 만든다. 권한은 demo 로만 묶는다.',
+        check: { status: 'unchecked' as const, text: '복합 셸 연산자 · 롤백 있음 (에이전트 제공)' },
+      },
+    },
+  };
+
+  const card = formatApprovalTerminalCard(params);
+  assert.ok(card.includes('[MEDIUM] [2/4] 배포 역할 생성 · 사용자 승인 대기'), 'terminal card header uses the action title');
+  assert.ok(card.indexOf('사이드이펙트') < card.indexOf('원문 명령'));
+  assert.ok(card.indexOf('롤백 명령') < card.indexOf('원문 명령'));
+
+  const prompt = formatElicitationPrompt(params);
+  const commandAt = prompt.indexOf('  $ aws iam create-role');
+  assert.ok(prompt.split('\n')[0]?.includes('[2/4] 배포 역할 생성 — 역할을 만든다.'));
+  for (const label of ['AI 설명:', '변경:', '영향 대상: IAM 역할 demo (신규)', '롤백: aws iam delete-role']) {
+    const at = prompt.indexOf(label);
+    assert.ok(at > 0 && at < commandAt, `${label} should come before the command`);
+  }
+});
