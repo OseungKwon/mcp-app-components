@@ -173,9 +173,12 @@ export interface RecordedUiAction extends UiActionSubmission {
   submittedAt: string;
 }
 
+export type UiLocale = 'en' | 'ko';
+
 export interface AgentUiEnvelope<TSummary = unknown, TUiPayload = unknown> {
   componentId: string;
   sessionId: string;
+  locale?: UiLocale;
   status?: 'pending_approval' | 'completed' | 'cancelled' | 'error' | 'empty';
   summary?: TSummary;
   uiPayload?: TUiPayload;

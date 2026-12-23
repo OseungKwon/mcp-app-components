@@ -1,5 +1,5 @@
 import type { UiBlock, UiChartSeries, UiDocument, UiFormBlock } from '@agent-ui/core-runtime/protocol';
-import { AlertBanner, ApprovalBar, DiffView, JsonTree, useAgentUiBridge } from '@agent-ui/ui-kit';
+import { AlertBanner, ApprovalBar, DiffView, JsonTree, uiPick, useAgentUiBridge, type UiLocale } from '@agent-ui/ui-kit';
 import React, { useState } from 'react';
 
 const SERIES_COLORS: Record<string, string> = {
@@ -120,10 +120,12 @@ function SvgLineChart({ title, unit, series }: { title: string; unit?: string; s
 function FormBlockView({
   block,
   busy,
+  locale,
   onSubmit,
 }: {
   block: UiFormBlock;
   busy: boolean;
+  locale: UiLocale;
   onSubmit: (actionId: string, values: Record<string, unknown>, note?: string) => void;
 }) {
   const [values, setValues] = useState<Record<string, string | boolean>>(() => {
@@ -216,7 +218,7 @@ function FormBlockView({
       </div>
       <div className="ui-card-footer">
         <button type="submit" className="ui-btn ui-btn-primary" disabled={busy}>
-          {busy ? '전송 중…' : (block.submitLabel ?? '제출')}
+          {busy ? uiPick(locale, 'Submitting…', '전송 중…') : (block.submitLabel ?? uiPick(locale, 'Submit', '제출'))}
         </button>
       </div>
     </form>
@@ -224,13 +226,13 @@ function FormBlockView({
 }
 
 export default function App() {
-  const { data, busy, error, syncedMessage, submitAction, client, runAction, display, toggleFullscreen } = useAgentUiBridge<
+  const { data, busy, error, syncedMessage, locale, submitAction, client, runAction, display, toggleFullscreen } = useAgentUiBridge<
     unknown,
     { document?: UiDocument }
   >('universal');
   const doc = data?.uiPayload?.document;
   const pendingPlan = data?.pendingPlan;
-  const cardTitle = doc?.title ?? data?.componentId ?? '승인 카드';
+  const cardTitle = doc?.title ?? data?.componentId ?? uiPick(locale, 'Approval card', '승인 카드');
 
   const renderBlock = (block: UiBlock, idx: number | string): React.ReactNode => {
         switch (block.type) {
@@ -332,12 +334,16 @@ export default function App() {
                 )}
                 <div className="ui-card-content">
                   {parsedJson !== undefined ? (
-                    <JsonTree data={parsedJson} />
+                    <JsonTree data={parsedJson} locale={locale} />
                   ) : block.collapsed ? (
                     // 긴 원문 소스 등: 처음엔 접어 두고 필요할 때 펼친다
                     <details>
                       <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--ui-muted)' }}>
-                        {block.content.split('\n').length}줄 펼쳐 보기
+                        {uiPick(
+                          locale,
+                          `Show ${block.content.split('\n').length} lines`,
+                          `${block.content.split('\n').length}줄 펼쳐 보기`,
+                        )}
                       </summary>
                       <pre className="ui-code" style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>
                         {block.content}
@@ -402,6 +408,7 @@ export default function App() {
                 key={idx}
                 block={block}
                 busy={busy}
+                locale={locale}
                 onSubmit={(actionId, values, note) => void submitAction(actionId, values, note)}
               />
             );
@@ -417,6 +424,7 @@ export default function App() {
         expiresAt={pendingPlan.expiresAt}
         reviewCard={pendingPlan.reviewCard}
         busy={busy}
+        locale={locale}
         fullscreen={display.mode === 'fullscreen'}
         maxHeight={display.maxHeight}
         onToggleFullscreen={display.canFullscreen ? () => void toggleFullscreen() : undefined}
@@ -425,9 +433,19 @@ export default function App() {
             const next = await client.approvePlan(planId, planHash);
             const result = next.summary ? JSON.stringify(next.summary).slice(0, 2000) : '';
             // 메시지가 입력창에 머물러도 다음 턴에 모델이 승인 사실을 알 수 있게 컨텍스트를 먼저 갱신한다
-            await client.syncContext(`[${cardTitle}] 사용자가 승인해 1회 실행함. 결과: ${result || '(요약 없음)'}`);
+            await client.syncContext(
+              uiPick(
+                locale,
+                `[${cardTitle}] Approved and executed once. Result: ${result || '(no summary)'}`,
+                `[${cardTitle}] 사용자가 승인해 1회 실행함. 결과: ${result || '(요약 없음)'}`,
+              ),
+            );
             await client.sendMessage(
-              `${cardTitle}: 승인한 계획을 1회 실행했어요.${result ? ` 결과: ${result}` : ''} 결과를 확인하고 이어서 진행해 줘.`,
+              uiPick(
+                locale,
+                `${cardTitle}: Approved plan executed once.${result ? ` Result: ${result}` : ''} Please check the result and continue.`,
+                `${cardTitle}: 승인한 계획을 1회 실행했어요.${result ? ` 결과: ${result}` : ''} 결과를 확인하고 이어서 진행해 줘.`,
+              ),
             );
             return next;
           });
@@ -435,8 +453,12 @@ export default function App() {
         onCancel={(planId) => {
           void runAction(async () => {
             const next = await client.cancelPlan(planId);
-            await client.syncContext(`[${cardTitle}] 사용자가 실행을 취소함`);
-            await client.sendMessage(`${cardTitle}: 실행을 취소했어요.`);
+            await client.syncContext(
+              uiPick(locale, `[${cardTitle}] Cancelled by user`, `[${cardTitle}] 사용자가 실행을 취소함`),
+            );
+            await client.sendMessage(
+              uiPick(locale, `${cardTitle}: Execution cancelled.`, `${cardTitle}: 실행을 취소했어요.`),
+            );
             return next;
           });
         }}
@@ -450,7 +472,7 @@ export default function App() {
     if (pendingPlan) {
       return (
         <div className="ui-shell">
-          {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
+          {error && <AlertBanner tone="danger" title={uiPick(locale, 'Error', '오류')} items={[error]} />}
           {approval}
         </div>
       );
@@ -458,7 +480,15 @@ export default function App() {
     return (
       <div className="ui-shell">
         <div className="ui-empty">
-          UI 문서(<code className="ui-mono">view</code>)를 기다리는 중입니다.
+          {locale === 'ko' ? (
+            <>
+              UI 문서(<code className="ui-mono">view</code>)를 기다리는 중입니다.
+            </>
+          ) : (
+            <>
+              Waiting for a UI document (<code className="ui-mono">view</code>).
+            </>
+          )}
         </div>
       </div>
     );
@@ -491,7 +521,7 @@ export default function App() {
         {syncedMessage && <span className="ui-badge ui-badge-info">{syncedMessage}</span>}
       </header>
 
-      {error && <AlertBanner tone="danger" title="오류" items={[error]} />}
+      {error && <AlertBanner tone="danger" title={uiPick(locale, 'Error', '오류')} items={[error]} />}
 
       {approval}
 
@@ -500,7 +530,7 @@ export default function App() {
       {data?.lastAction && (
         <AlertBanner
           tone="info"
-          title={`제출 완료: ${data.lastAction.actionId}`}
+          title={`${uiPick(locale, 'Submitted', '제출 완료')}: ${data.lastAction.actionId}`}
           items={[
             ...(data.lastAction.note ? [data.lastAction.note] : []),
             ...(data.lastAction.payload ? [JSON.stringify(data.lastAction.payload)] : []),

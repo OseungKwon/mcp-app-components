@@ -24,6 +24,7 @@ import {
 import { detectEnabledOverride, loadComponentsFromDisk, resolveEnabledComponents } from './component-loader.js';
 import { COMPONENT_STUDIO_ID, createComponentStudio } from './component-studio.js';
 import { COMPONENT_SWITCH_ID, createComponentSwitch } from './component-switch.js';
+import { getLocale } from './i18n.js';
 import { SecretVault } from './security/secret-vault.js';
 import { SessionStore } from './session-store.js';
 import type { AnyComponentDefinition, FormatTextContext, HostCapabilities } from './types.js';
@@ -215,6 +216,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           agentUiPayload: {
             componentId: component.id,
             sessionId,
+            locale: getLocale(),
             status: 'empty',
           },
         },
@@ -488,6 +490,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         agentUiPayload: {
           componentId: plan.componentId,
           sessionId: plan.sessionId,
+          locale: getLocale(),
           status: 'cancelled',
           summary: cancelSummary,
         },
@@ -719,6 +722,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
             ? {
                 componentId: snap.componentId,
                 sessionId: snap.sessionId,
+                locale: getLocale(),
                 status: snap.status,
                 summary: snap.summary,
                 uiPayload: snap.uiPayload,
@@ -811,6 +815,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           agentUiPayload: {
             componentId,
             sessionId,
+            locale: getLocale(),
             status: 'completed',
             summary: nextSummary,
             uiPayload: nextUiPayload,
@@ -914,6 +919,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
           agentUiPayload: {
             componentId: 'universal',
             sessionId,
+            locale: getLocale(),
             status: 'completed',
             summary,
             uiPayload,
@@ -1008,6 +1014,7 @@ export function createAgentUiRuntimeServer(components: AnyComponentDefinition[])
         agentUiPayload: {
           componentId: 'component-manager',
           sessionId,
+          locale: getLocale(),
           status: 'completed',
           summary,
           uiPayload,

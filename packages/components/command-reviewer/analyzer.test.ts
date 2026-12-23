@@ -9,6 +9,8 @@ import {
 } from './analyzer.js';
 import { prepareCommandAction } from './executor.js';
 
+process.env.MCP_APP_COMPONENTS_LANG = 'ko';
+
 test('detectCategory classifies common CLI tools accurately', () => {
   assert.equal(detectCategory('git push --force origin main'), 'git');
   assert.equal(detectCategory('kubectl rollout restart deploy/api -n prod'), 'kubernetes');

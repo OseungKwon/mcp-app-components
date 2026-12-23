@@ -8,6 +8,8 @@ import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+
+process.env.MCP_APP_COMPONENTS_LANG = 'ko';
 import { z } from 'zod';
 import { loadComponentsFromDisk } from './component-loader.js';
 import { createAgentUiRuntimeServer } from './server.js';

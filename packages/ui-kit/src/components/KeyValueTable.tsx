@@ -1,4 +1,5 @@
 import React from 'react';
+import { uiPick, type UiLocale } from '../i18n.js';
 
 export interface KeyValueRow {
   key: string;
@@ -12,10 +13,12 @@ export function KeyValueTable({
   rows,
   readOnly = false,
   onChange,
+  locale = 'en',
 }: {
   rows: KeyValueRow[];
   readOnly?: boolean;
   onChange?: (next: KeyValueRow[]) => void;
+  locale?: UiLocale;
 }) {
   const update = (idx: number, patch: Partial<KeyValueRow>) => {
     if (!onChange) return;
@@ -61,7 +64,7 @@ export function KeyValueTable({
               className="ui-btn"
               onClick={() => onChange?.(rows.filter((_, i) => i !== idx))}
             >
-              삭제
+              {uiPick(locale, 'Delete', '삭제')}
             </button>
           )}
         </div>
@@ -73,7 +76,7 @@ export function KeyValueTable({
             className="ui-btn"
             onClick={() => onChange?.([...rows, { key: '', value: '', enabled: true }])}
           >
-            + 행 추가
+            {uiPick(locale, '+ Add row', '+ 행 추가')}
           </button>
         </div>
       )}

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   formatApprovalTerminalCard,
+  pick,
   renderUiDocumentCard,
   type ComponentDefinition,
   type FormatTextContext,
@@ -38,21 +39,21 @@ export function commandToUiDocument(
     const blocks: UiDocument['blocks'] = [
       {
         type: 'code',
-        title: '실행 예정 명령어',
+        title: pick('Command to execute', '실행 예정 명령어'),
         language: 'bash',
         content: rc.commandPreview,
       },
       {
         type: 'kv',
-        title: '위험도 분석 및 사이드이펙트',
+        title: pick('Risk analysis & side effects', '위험도 분석 및 사이드이펙트'),
         items: [
           ...rc.risk.reasons.map((r, idx) => ({
-            key: idx === 0 ? '위험 사유' : `사유 ${idx + 1}`,
+            key: idx === 0 ? pick('Risk reason', '위험 사유') : pick(`Reason ${idx + 1}`, `사유 ${idx + 1}`),
             value: r,
             tone: 'warn' as const,
           })),
           ...rc.sideEffects.value.map((s, idx) => ({
-            key: idx === 0 ? '사이드이펙트' : `영향 ${idx + 1}`,
+            key: idx === 0 ? pick('Side effects', '사이드이펙트') : pick(`Impact ${idx + 1}`, `영향 ${idx + 1}`),
             value: s,
           })),
         ],
@@ -62,7 +63,7 @@ export function commandToUiDocument(
     if (rc.diff?.value) {
       blocks.push({
         type: 'diff',
-        title: '예상 변경 Diff',
+        title: pick('Diff preview', '예상 변경 Diff'),
         lines: rc.diff.value.split('\n'),
       });
     }
@@ -70,14 +71,14 @@ export function commandToUiDocument(
     if (rc.rollback?.value) {
       blocks.push({
         type: 'code',
-        title: '롤백 명령어',
+        title: pick('Rollback command', '롤백 명령어'),
         language: 'bash',
         content: rc.rollback.value,
       });
     }
 
     return {
-      title: 'Command Reviewer · 승인 대기',
+      title: `Command Reviewer · ${pick('Approval pending', '승인 대기')}`,
       subtitle: `plan=${ctx.pendingPlan.planId} · hash=${ctx.pendingPlan.planHash.slice(0, 19)}…`,
       status: rc.risk.level === 'critical' || rc.risk.level === 'high' ? 'error' : 'warn',
       tags: [
@@ -95,21 +96,21 @@ export function commandToUiDocument(
   const blocks: UiDocument['blocks'] = [
     {
       type: 'kv',
-      title: '실행 요약',
+      title: pick('Execution summary', '실행 요약'),
       items: [
-        { key: '명령어', value: p.command },
-        { key: '작업 디렉토리', value: p.cwd },
+        { key: pick('Command', '명령어'), value: p.command },
+        { key: pick('Working directory', '작업 디렉토리'), value: p.cwd },
         {
-          key: '결과',
+          key: pick('Result', '결과'),
           value: p.dryRun
-            ? 'Dry-run 완료'
+            ? pick('Dry-run complete', 'Dry-run 완료')
             : p.timedOut
               ? 'Timeout'
               : `Exit ${p.exitCode ?? '-'} · ${p.durationMs}ms`,
           tone: isOk ? 'ok' : 'error',
         },
-        ...(p.reason ? [{ key: '실행 의도', value: p.reason }] : []),
-        ...(p.rollbackCommand ? [{ key: '롤백 명령', value: p.rollbackCommand }] : []),
+        ...(p.reason ? [{ key: pick('Reason', '실행 의도'), value: p.reason }] : []),
+        ...(p.rollbackCommand ? [{ key: pick('Rollback command', '롤백 명령'), value: p.rollbackCommand }] : []),
       ],
     },
   ];
@@ -117,9 +118,9 @@ export function commandToUiDocument(
   if (p.affectedResources.length > 0) {
     blocks.push({
       type: 'kv',
-      title: '영향 대상',
+      title: pick('Affected resources', '영향 대상'),
       items: p.affectedResources.map((res, idx) => ({
-        key: `대상 ${idx + 1}`,
+        key: pick(`Resource ${idx + 1}`, `대상 ${idx + 1}`),
         value: res,
       })),
     });
@@ -128,7 +129,7 @@ export function commandToUiDocument(
   if (p.diff) {
     blocks.push({
       type: 'diff',
-      title: '변경 Diff',
+      title: pick('Diff', '변경 Diff'),
       lines: p.diff.split('\n'),
     });
   }
@@ -192,15 +193,18 @@ const commandReviewerComponent: ComponentDefinition<
   formatTextSummary: (ctx, mode) => {
     if (mode === 'llm-compact') {
       if (ctx.pendingPlan) {
-        return `[승인 대기] ${ctx.pendingPlan.reviewCard.risk.level.toUpperCase()} — Command Review (planId: ${ctx.pendingPlan.planId}). UI 카드에서 사용자 승인을 기다리는 중입니다.`;
+        return pick(
+          `[Approval pending] ${ctx.pendingPlan.reviewCard.risk.level.toUpperCase()} — Command Review (planId: ${ctx.pendingPlan.planId}). Waiting for approval in the UI card.`,
+          `[승인 대기] ${ctx.pendingPlan.reviewCard.risk.level.toUpperCase()} — Command Review (planId: ${ctx.pendingPlan.planId}). UI 카드에서 사용자 승인을 기다리는 중입니다.`,
+        );
       }
       if (ctx.uiPayload) {
         const status = ctx.uiPayload.dryRun
-          ? 'Dry-run 완료'
+          ? pick('Dry-run complete', 'Dry-run 완료')
           : `Exit ${ctx.uiPayload.exitCode ?? '-'} · ${ctx.uiPayload.durationMs}ms`;
         return `[Command Review] ${ctx.uiPayload.title} — ${status}`;
       }
-      return 'Command Reviewer 준비됨';
+      return pick('Command Reviewer ready', 'Command Reviewer 준비됨');
     }
     if (ctx.pendingPlan) {
       return formatApprovalTerminalCard({
@@ -212,7 +216,7 @@ const commandReviewerComponent: ComponentDefinition<
       });
     }
     const doc = commandToUiDocument(ctx);
-    return doc ? renderUiDocumentCard(doc) : 'Command Reviewer 준비됨';
+    return doc ? renderUiDocumentCard(doc) : pick('Command Reviewer ready', 'Command Reviewer 준비됨');
   },
 };
 

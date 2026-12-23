@@ -1,4 +1,4 @@
-import type { RedactedSecret } from '@agent-ui/core-runtime';
+import { pick, type RedactedSecret } from '@agent-ui/core-runtime';
 import type {
   CommandAnalysis,
   CommandCategory,
@@ -108,8 +108,10 @@ function hasShellControlOperators(command: string): boolean {
 interface RiskRule {
   pattern: RegExp;
   level: CommandRiskLevel;
-  reason: string;
-  sideEffect: string;
+  reasonEn: string;
+  reasonKo: string;
+  sideEffectEn: string;
+  sideEffectKo: string;
 }
 
 const RISK_RULES: RiskRule[] = [
@@ -117,114 +119,150 @@ const RISK_RULES: RiskRule[] = [
   {
     pattern: /\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:\/|~|\$HOME|\*)(?:\s|$)/i,
     level: 'critical',
-    reason: '루트 또는 홈 디렉토리 재귀 강제 삭제 패턴이 감지되었습니다.',
-    sideEffect: '복구 불가능한 시스템·사용자 파일 대량 삭제',
+    reasonEn: 'Detected recursive force-delete targeting root or home directory.',
+    reasonKo: '루트 또는 홈 디렉토리 재귀 강제 삭제 패턴이 감지되었습니다.',
+    sideEffectEn: 'Irreversible deletion of system or user files',
+    sideEffectKo: '복구 불가능한 시스템·사용자 파일 대량 삭제',
   },
   {
     pattern: /\b(?:DROP\s+(?:DATABASE|SCHEMA|TABLE)|TRUNCATE\s+TABLE)\b/i,
     level: 'critical',
-    reason: '데이터베이스 스키마 또는 테이블 전체 삭제 SQL이 포함되어 있습니다.',
-    sideEffect: '대상 테이블·데이터베이스 영구 손실',
+    reasonEn: 'Contains SQL that drops or truncates a database, schema, or table.',
+    reasonKo: '데이터베이스 스키마 또는 테이블 전체 삭제 SQL이 포함되어 있습니다.',
+    sideEffectEn: 'Permanent loss of target tables or database',
+    sideEffectKo: '대상 테이블·데이터베이스 영구 손실',
   },
   {
     pattern: /\bterraform\s+destroy\b/i,
     level: 'critical',
-    reason: 'Terraform 인프라 전체 삭제(destroy) 명령입니다.',
-    sideEffect: '관리 중인 클라우드 인프라 리소스 일괄 삭제',
+    reasonEn: 'Destroys all Terraform-managed infrastructure.',
+    reasonKo: 'Terraform 인프라 전체 삭제(destroy) 명령입니다.',
+    sideEffectEn: 'Bulk deletion of managed cloud resources',
+    sideEffectKo: '관리 중인 클라우드 인프라 리소스 일괄 삭제',
   },
   {
     pattern: /\bkubectl\s+delete\s+(?:namespace|ns)\b/i,
     level: 'critical',
-    reason: 'Kubernetes 네임스페이스 전체 삭제 명령입니다.',
-    sideEffect: '네임스페이스 하위 모든 Pod·Service·Secret 삭제',
+    reasonEn: 'Deletes an entire Kubernetes namespace.',
+    reasonKo: 'Kubernetes 네임스페이스 전체 삭제 명령입니다.',
+    sideEffectEn: 'Deletes all Pods, Services, and Secrets in the namespace',
+    sideEffectKo: '네임스페이스 하위 모든 Pod·Service·Secret 삭제',
   },
   {
     pattern: /\bgit\s+push\b[^\n]*(?:--force(?!-with-lease)|-f\b)[^\n]*(?:\bmain\b|\bmaster\b)/i,
     level: 'critical',
-    reason: '기본 브랜치(main/master)에 대한 강제 푸시(force push)입니다.',
-    sideEffect: '원격 기본 브랜치 커밋 히스토리 덮어쓰기',
+    reasonEn: 'Force push targeting the default branch (main/master).',
+    reasonKo: '기본 브랜치(main/master)에 대한 강제 푸시(force push)입니다.',
+    sideEffectEn: 'Overwrites remote default branch commit history',
+    sideEffectKo: '원격 기본 브랜치 커밋 히스토리 덮어쓰기',
   },
   {
     pattern: /\b(?:mkfs|dd\s+if=)\b/i,
     level: 'critical',
-    reason: '디스크·블록 디바이스 저수준 쓰기 명령이 포함되어 있습니다.',
-    sideEffect: '대상 디스크 파티션 및 데이터 파괴',
+    reasonEn: 'Contains low-level disk or block device write command.',
+    reasonKo: '디스크·블록 디바이스 저수준 쓰기 명령이 포함되어 있습니다.',
+    sideEffectEn: 'Destroys target disk partitions and data',
+    sideEffectKo: '대상 디스크 파티션 및 데이터 파괴',
   },
 
   // High
   {
     pattern: /\brm\s+-[a-z]*(?:r|f)[a-z]*\b/i,
     level: 'high',
-    reason: '파일·디렉토리 재귀 또는 강제 삭제 옵션이 포함되어 있습니다.',
-    sideEffect: '지정 경로의 파일 영구 삭제 (휴지통 미경유)',
+    reasonEn: 'Contains recursive or force file deletion flags.',
+    reasonKo: '파일·디렉토리 재귀 또는 강제 삭제 옵션이 포함되어 있습니다.',
+    sideEffectEn: 'Permanent deletion bypassing trash',
+    sideEffectKo: '지정 경로의 파일 영구 삭제 (휴지통 미경유)',
   },
   {
     pattern: /\bgit\s+(?:reset\s+--hard|clean\s+-[a-z]*f|push\b[^\n]*(?:--force|-f\b))/i,
     level: 'high',
-    reason: '커밋 히스토리 또는 작업 트리를 덮어쓰는 파괴적 Git 명령입니다.',
-    sideEffect: '로컬 미커밋 변경사항 손실 또는 원격 브랜치 히스토리 변경',
+    reasonEn: 'Destructive Git command that overwrites commit history or working tree.',
+    reasonKo: '커밋 히스토리 또는 작업 트리를 덮어쓰는 파괴적 Git 명령입니다.',
+    sideEffectEn: 'Loss of uncommitted changes or rewritten remote history',
+    sideEffectKo: '로컬 미커밋 변경사항 손실 또는 원격 브랜치 히스토리 변경',
   },
   {
     pattern: /\bkubectl\s+(?:delete|drain|cordon|rollout\s+restart|apply)\b/i,
     level: 'high',
-    reason: 'Kubernetes 클러스터 리소스 상태를 변경하는 명령입니다.',
-    sideEffect: '실행 중인 워크로드 재시작·삭제 또는 스펙 변경',
+    reasonEn: 'Modifies Kubernetes cluster resource state.',
+    reasonKo: 'Kubernetes 클러스터 리소스 상태를 변경하는 명령입니다.',
+    sideEffectEn: 'Restarts, deletes, or updates running workloads',
+    sideEffectKo: '실행 중인 워크로드 재시작·삭제 또는 스펙 변경',
   },
   {
     pattern: /\bterraform\s+apply\b/i,
     level: 'high',
-    reason: '클라우드 인프라에 변경 계획을 실제 적용합니다.',
-    sideEffect: '클라우드 리소스 생성·수정·교체 및 과금 변동 가능',
+    reasonEn: 'Applies infrastructure changes to the cloud environment.',
+    reasonKo: '클라우드 인프라에 변경 계획을 실제 적용합니다.',
+    sideEffectEn: 'Creates, updates, or replaces cloud resources (may affect billing)',
+    sideEffectKo: '클라우드 리소스 생성·수정·교체 및 과금 변동 가능',
   },
   {
     pattern: /\bdocker\s+(?:system\s+prune|volume\s+rm|rm\s+-f|rmi\s+-f)\b/i,
     level: 'high',
-    reason: 'Docker 컨테이너·볼륨·이미지를 강제 정리합니다.',
-    sideEffect: '중지된 컨테이너·미사용 이미지·볼륨 데이터 삭제',
+    reasonEn: 'Force-removes Docker containers, volumes, or images.',
+    reasonKo: 'Docker 컨테이너·볼륨·이미지를 강제 정리합니다.',
+    sideEffectEn: 'Deletes stopped containers, unused images, or volume data',
+    sideEffectKo: '중지된 컨테이너·미사용 이미지·볼륨 데이터 삭제',
   },
   {
     pattern: /\b(?:aws|gcloud|az)\b[^\n]*\b(?:delete|terminate|stop|revoke|destroy|purge|remove)\b/i,
     level: 'high',
-    reason: '클라우드 리소스를 중지·삭제·권한 회수하는 명령입니다.',
-    sideEffect: '실행 중인 클라우드 서비스 중단 또는 리소스 삭제',
+    reasonEn: 'Stops, deletes, or revokes cloud resources or permissions.',
+    reasonKo: '클라우드 리소스를 중지·삭제·권한 회수하는 명령입니다.',
+    sideEffectEn: 'Interrupts running cloud services or deletes resources',
+    sideEffectKo: '실행 중인 클라우드 서비스 중단 또는 리소스 삭제',
   },
   {
     pattern: /\b(?:DELETE\s+FROM|UPDATE\s+\w+\s+SET)\b/i,
     level: 'high',
-    reason: '데이터베이스 레코드를 수정·삭제하는 DML 쿼리가 포함되어 있습니다.',
-    sideEffect: '데이터베이스 행 변경 또는 삭제',
+    reasonEn: 'Contains DML query that modifies or deletes database records.',
+    reasonKo: '데이터베이스 레코드를 수정·삭제하는 DML 쿼리가 포함되어 있습니다.',
+    sideEffectEn: 'Modifies or deletes database rows',
+    sideEffectKo: '데이터베이스 행 변경 또는 삭제',
   },
   {
     pattern: /\bsudo\b/i,
     level: 'high',
-    reason: '관리자(root) 권한으로 명령을 실행합니다.',
-    sideEffect: '시스템 전역 설정 또는 보호된 파일 변경 가능',
+    reasonEn: 'Runs command with elevated (root) privileges.',
+    reasonKo: '관리자(root) 권한으로 명령을 실행합니다.',
+    sideEffectEn: 'Can modify system-wide configuration or protected files',
+    sideEffectKo: '시스템 전역 설정 또는 보호된 파일 변경 가능',
   },
   {
     pattern: /\bkill\s+-9\b/i,
     level: 'high',
-    reason: '프로세스를 강제 종료(SIGKILL)합니다.',
-    sideEffect: '정상 종료 절차 없이 프로세스 즉시 중단',
+    reasonEn: 'Force-kills a process (SIGKILL).',
+    reasonKo: '프로세스를 강제 종료(SIGKILL)합니다.',
+    sideEffectEn: 'Terminates process immediately without graceful shutdown',
+    sideEffectKo: '정상 종료 절차 없이 프로세스 즉시 중단',
   },
 
   // Medium
   {
     pattern: /\b(?:npm|pnpm|yarn|bun|pip|brew)\s+(?:install|i|add|remove|uninstall|update|upgrade|publish)\b/i,
     level: 'medium',
-    reason: '패키지 의존성을 변경하거나 배포하는 명령입니다.',
-    sideEffect: 'lockfile 및 설치된 패키지 목록 변경',
+    reasonEn: 'Modifies or publishes package dependencies.',
+    reasonKo: '패키지 의존성을 변경하거나 배포하는 명령입니다.',
+    sideEffectEn: 'Updates lockfile and installed packages',
+    sideEffectKo: 'lockfile 및 설치된 패키지 목록 변경',
   },
   {
     pattern: /\bgit\s+(?:rebase|merge|cherry-pick|checkout|switch|branch\s+-[dD])\b/i,
     level: 'medium',
-    reason: 'Git 브랜치 또는 작업 트리 상태를 변경합니다.',
-    sideEffect: '브랜치 포인터 이동 또는 작업 디렉토리 파일 교체',
+    reasonEn: 'Changes Git branch or working tree state.',
+    reasonKo: 'Git 브랜치 또는 작업 트리 상태를 변경합니다.',
+    sideEffectEn: 'Moves branch pointer or replaces working tree files',
+    sideEffectKo: '브랜치 포인터 이동 또는 작업 디렉토리 파일 교체',
   },
   {
     pattern: /\b(?:chmod|chown|mv|cp|rsync|docker\s+compose\s+(?:up|down)|prisma\s+migrate)\b/i,
     level: 'medium',
-    reason: '파일 권한·위치 또는 서비스 상태를 변경합니다.',
-    sideEffect: '로컬 파일 시스템 또는 컨테이너 상태 변경',
+    reasonEn: 'Changes file permissions, locations, or service state.',
+    reasonKo: '파일 권한·위치 또는 서비스 상태를 변경합니다.',
+    sideEffectEn: 'Modifies local filesystem or container state',
+    sideEffectKo: '로컬 파일 시스템 또는 컨테이너 상태 변경',
   },
 ];
 
@@ -273,38 +311,71 @@ export function analyzeCommand(command: string): CommandAnalysis {
   for (const rule of RISK_RULES) {
     if (rule.pattern.test(trimmed)) {
       riskLevel = maxRisk(riskLevel, rule.level);
-      reasons.push(rule.reason);
-      sideEffects.push(rule.sideEffect);
+      reasons.push(pick(rule.reasonEn, rule.reasonKo));
+      sideEffects.push(pick(rule.sideEffectEn, rule.sideEffectKo));
     }
   }
 
   if (hasShellOperators) {
     riskLevel = maxRisk(riskLevel, 'medium');
-    reasons.push('파이프·리다이렉션 또는 복합 셸 연산자(|, >, &&, ;, $())가 포함되어 있습니다.');
-    sideEffects.push('여러 명령이 연쇄 실행되거나 파일 출력이 덮어쓰여질 수 있습니다.');
+    reasons.push(
+      pick(
+        'Contains pipes, redirection, or shell control operators (|, >, &&, ;, $()).',
+        '파이프·리다이렉션 또는 복합 셸 연산자(|, >, &&, ;, $())가 포함되어 있습니다.',
+      ),
+    );
+    sideEffects.push(
+      pick(
+        'Multiple commands may run chained together or overwrite files.',
+        '여러 명령이 연쇄 실행되거나 파일 출력이 덮어쓰여질 수 있습니다.',
+      ),
+    );
   }
 
   if (executableInSecret) {
     riskLevel = 'critical';
     reasons.push(
-      '시크릿처럼 보이는 변수 값 안에 명령 치환이나 셸 연산자가 있습니다. 승인 화면에서 실행 내용을 가리지 않도록 마스킹하지 않았습니다.',
+      pick(
+        'A secret-like value contains command substitution or shell operators. It is left unmasked so the approval screen shows what will actually run.',
+        '시크릿처럼 보이는 변수 값 안에 명령 치환이나 셸 연산자가 있습니다. 승인 화면에서 실행 내용을 가리지 않도록 마스킹하지 않았습니다.',
+      ),
     );
-    sideEffects.push('변수 값 안의 명령이 함께 실행됩니다. 원문을 직접 확인하세요.');
+    sideEffects.push(
+      pick(
+        'Commands inside the variable value will also execute. Review the raw command carefully.',
+        '변수 값 안의 명령이 함께 실행됩니다. 원문을 직접 확인하세요.',
+      ),
+    );
   }
 
   if (hasSecrets) {
-    reasons.push('명령어에 민감한 토큰·키 패턴이 포함되어 화면 및 로그에서 마스킹됩니다.');
+    reasons.push(
+      pick(
+        'Contains sensitive token or key patterns that are masked in logs and UI output.',
+        '명령어에 민감한 토큰·키 패턴이 포함되어 화면 및 로그에서 마스킹됩니다.',
+      ),
+    );
   }
 
   if (reasons.length === 0) {
     if (READ_ONLY_PREFIX.test(trimmed)) {
       riskLevel = 'low';
-      reasons.push('읽기 전용 조회 명령으로 판별되었습니다.');
-      sideEffects.push('상태 변경 없음 (표준 출력만 조회)');
+      reasons.push(pick('Detected as a read-only inspection command.', '읽기 전용 조회 명령으로 판별되었습니다.'));
+      sideEffects.push(pick('No state changes (stdout only)', '상태 변경 없음 (표준 출력만 조회)'));
     } else {
       riskLevel = 'medium';
-      reasons.push('일반 셸 명령어 실행 전 사용자 확인이 필요합니다.');
-      sideEffects.push('작업 디렉토리 또는 외부 리소스 상태가 변경될 수 있습니다.');
+      reasons.push(
+        pick(
+          'User confirmation is required before running a general shell command.',
+          '일반 셸 명령어 실행 전 사용자 확인이 필요합니다.',
+        ),
+      );
+      sideEffects.push(
+        pick(
+          'May modify the working directory or external resources.',
+          '작업 디렉토리 또는 외부 리소스 상태가 변경될 수 있습니다.',
+        ),
+      );
     }
   }
 

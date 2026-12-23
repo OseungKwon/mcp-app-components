@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { uiPick, type UiLocale } from '../i18n.js';
 
-function JsonNode({ name, value, path }: { name?: string; value: unknown; path: string }) {
+function JsonNode({ name, value, path, locale }: { name?: string; value: unknown; path: string; locale: UiLocale }) {
   const [open, setOpen] = useState(path === '$' || path.split('.').length <= 2);
 
   if (value === null || typeof value !== 'object') {
@@ -19,7 +20,7 @@ function JsonNode({ name, value, path }: { name?: string; value: unknown; path: 
         <button
           type="button"
           onClick={() => void navigator.clipboard?.writeText(String(value))}
-          title={`복사: ${path}`}
+          title={`${uiPick(locale, 'Copy', '복사')}: ${path}`}
           style={{
             marginLeft: 6,
             fontSize: 10,
@@ -29,7 +30,7 @@ function JsonNode({ name, value, path }: { name?: string; value: unknown; path: 
             cursor: 'pointer',
           }}
         >
-          복사
+          {uiPick(locale, 'Copy', '복사')}
         </button>
       </div>
     );
@@ -57,13 +58,13 @@ function JsonNode({ name, value, path }: { name?: string; value: unknown; path: 
       </div>
       {open &&
         entries.map(([k, v]) => (
-          <JsonNode key={k} name={k} value={v} path={isArr ? `${path}[${k}]` : `${path}.${k}`} />
+          <JsonNode key={k} name={k} value={v} path={isArr ? `${path}[${k}]` : `${path}.${k}`} locale={locale} />
         ))}
     </div>
   );
 }
 
-export function JsonTree({ data }: { data: unknown }) {
+export function JsonTree({ data, locale = 'en' }: { data: unknown; locale?: UiLocale }) {
   return (
     <div
       style={{
@@ -74,7 +75,7 @@ export function JsonTree({ data }: { data: unknown }) {
         overflow: 'auto',
       }}
     >
-      <JsonNode value={data} path="$" />
+      <JsonNode value={data} path="$" locale={locale} />
     </div>
   );
 }

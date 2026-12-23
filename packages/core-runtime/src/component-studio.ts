@@ -11,6 +11,7 @@ import {
   resolveComponentDirs,
   resolveUserHome,
 } from './component-loader.js';
+import { pick } from './i18n.js';
 import type { ApprovalSummary, UiBlock, UiDocument } from './protocol.js';
 import type { AnyComponentDefinition, ComponentDefinition, RiskSummary } from './types.js';
 
@@ -61,51 +62,72 @@ export interface SourceAnalysis {
 
 type CapabilityKind = 'command' | 'eval' | 'env' | 'network' | 'fs' | 'process';
 
-const CAPABILITY_RULES: Array<{ kind: CapabilityKind; label: string; plain: string; pattern: RegExp; high: boolean; denial?: RegExp }> = [
+const CAPABILITY_RULES: Array<{
+  kind: CapabilityKind;
+  labelEn: string;
+  labelKo: string;
+  plainEn: string;
+  plainKo: string;
+  pattern: RegExp;
+  high: boolean;
+  denial?: RegExp;
+}> = [
   {
     kind: 'command',
-    label: '셸 명령 실행 (runCommand · child_process)',
-    plain: '내 컴퓨터에서 명령을 실행해요',
+    labelEn: 'Shell command execution (runCommand · child_process)',
+    labelKo: '셸 명령 실행 (runCommand · child_process)',
+    plainEn: 'Runs shell commands on your machine',
+    plainKo: '내 컴퓨터에서 명령을 실행해요',
     pattern: /\brunCommand\b|child_process|\bexecSync\b|\bspawn\(/,
     high: true,
     denial: /(명령|프로그램|실행)[^.!?\n]{0,24}(않|안\s|없|no\b)|(doesn'?t|does not|never|no)\b[^.!?\n]{0,24}(run|execute|command)/i,
   },
   {
     kind: 'eval',
-    label: '동적 코드 실행 (eval · new Function)',
-    plain: '코드를 그 자리에서 만들어 실행해요',
+    labelEn: 'Dynamic code execution (eval · new Function)',
+    labelKo: '동적 코드 실행 (eval · new Function)',
+    plainEn: 'Generates and executes code dynamically at runtime',
+    plainKo: '코드를 그 자리에서 만들어 실행해요',
     pattern: /\beval\s*\(|new\s+Function\s*\(/,
     high: true,
-    denial: /(실행)[^.!?\n]{0,24}(않|안\s|없)/,
+    denial: /(실행)[^.!?\n]{0,24}(않|안\s|없)|(doesn'?t|does not|never|no)\b[^.!?\n]{0,24}(eval|dynamic)/i,
   },
   {
     kind: 'env',
-    label: '환경 변수 읽기 (process.env)',
-    plain: '환경 변수를 읽어요',
+    labelEn: 'Environment variable access (process.env)',
+    labelKo: '환경 변수 읽기 (process.env)',
+    plainEn: 'Reads environment variables',
+    plainKo: '환경 변수를 읽어요',
     pattern: /process\.env/,
     high: true,
     denial: /(환경\s*변수|토큰|키|비밀)[^.!?\n]{0,24}(않|안\s|없)|(doesn'?t|does not|never|no)\b[^.!?\n]{0,24}(env|token|secret)/i,
   },
   {
     kind: 'network',
-    label: '네트워크 요청 (fetch · http)',
-    plain: '인터넷에 접속해요',
+    labelEn: 'Network requests (fetch · http)',
+    labelKo: '네트워크 요청 (fetch · http)',
+    plainEn: 'Makes outbound network requests',
+    plainKo: '인터넷에 접속해요',
     pattern: /\bfetch\s*\(|node:https?\b|['"]https?['"]/,
     high: true,
     denial: /(인터넷|네트워크|외부|접속|서버에\s*요청)[^.!?\n]{0,24}(않|안\s|없)|(doesn'?t|does not|never|no)\b[^.!?\n]{0,24}(network|internet|fetch|http)/i,
   },
   {
     kind: 'fs',
-    label: '파일 읽기 · 쓰기 (fs)',
-    plain: '파일을 읽거나 써요',
+    labelEn: 'File read/write (fs)',
+    labelKo: '파일 읽기 · 쓰기 (fs)',
+    plainEn: 'Reads or writes local files',
+    plainKo: '파일을 읽거나 써요',
     pattern: /node:fs\b|['"]fs['"]|['"]fs\/promises['"]/,
     high: false,
     denial: /(파일)[^.!?\n]{0,24}(않|안\s|없|바꾸지)|(doesn'?t|does not|never|no)\b[^.!?\n]{0,24}(file)/i,
   },
   {
     kind: 'process',
-    label: 'process · globalThis 직접 접근',
-    plain: 'process · globalThis 에 직접 손대요 (다른 능력을 숨길 수 있는 방법이에요)',
+    labelEn: 'Direct process / globalThis access',
+    labelKo: 'process · globalThis 직접 접근',
+    plainEn: 'Directly accesses process or globalThis (can hide other capabilities)',
+    plainKo: 'process · globalThis 에 직접 손대요 (다른 능력을 숨길 수 있는 방법이에요)',
     pattern: /\bprocess\.(?!env\b)[A-Za-z_]|\bglobalThis\b|\bprocess\s*\[/,
     high: true,
   },
@@ -122,7 +144,7 @@ export function findServerFacts(source: string): ServerFact[] {
   const srcLines = source.split('\n');
   return CAPABILITY_RULES.filter((rule) => rule.pattern.test(source)).map((rule) => ({
     kind: rule.kind,
-    plain: rule.plain,
+    plain: pick(rule.plainEn, rule.plainKo),
     lines: srcLines
       .map((text, i) => ({ no: i + 1, text: text.trim() }))
       .filter((l) => rule.pattern.test(l.text))
@@ -136,18 +158,34 @@ export function findServerFacts(source: string): ServerFact[] {
  * 서버가 찾은 능력을 설명이 "안 한다"고 말하면 mismatch. 정규식 검사라 모든 거짓을 잡지는 못한다.
  */
 export function buildApprovalSummary(explanation: string | undefined, facts: ServerFact[]): ApprovalSummary {
-  const found = facts.map((f) => `${f.plain}${f.lines.length > 1 ? ` (${f.lines.length}곳)` : ''}`);
+  const found = facts.map((f) => `${f.plain}${f.lines.length > 1 ? pick(` (${f.lines.length} places)`, ` (${f.lines.length}곳)`) : ''}`);
   const text =
     facts.length === 0
-      ? '명령 실행 · 인터넷 접속 · 파일 · 환경 변수 사용을 찾지 못했어요. 화면만 그리는 코드로 보여요'
+      ? pick(
+          'No shell commands, network requests, file access, or env reads detected. Appears to be display-only.',
+          '명령 실행 · 인터넷 접속 · 파일 · 환경 변수 사용을 찾지 못했어요. 화면만 그리는 코드로 보여요',
+        )
       : found.join(' · ');
   const trimmed = explanation?.trim();
-  if (!trimmed) return { check: { status: 'unchecked', text: `${text} (AI 설명이 없어 맞춰 보지 못했어요)` } };
+  if (!trimmed) {
+    return {
+      check: {
+        status: 'unchecked',
+        text: `${text} ${pick('(no AI explanation provided to cross-check)', '(AI 설명이 없어 맞춰 보지 못했어요)')}`,
+      },
+    };
+  }
   const contradicted = facts.filter((f) => CAPABILITY_RULES.find((r) => r.kind === f.kind)?.denial?.test(trimmed));
   if (contradicted.length > 0) {
     return {
       explanation: trimmed,
-      check: { status: 'mismatch', text: `AI 설명과 달리 ${contradicted.map((f) => f.plain).join(' · ')} — 전체: ${text}` },
+      check: {
+        status: 'mismatch',
+        text: pick(
+          `Unlike AI explanation, ${contradicted.map((f) => f.plain).join(' · ')} — all findings: ${text}`,
+          `AI 설명과 달리 ${contradicted.map((f) => f.plain).join(' · ')} — 전체: ${text}`,
+        ),
+      },
     };
   }
   return { explanation: trimmed, check: { status: 'match', text } };
@@ -220,7 +258,9 @@ export async function analyzeComponentSource(id: string, source: string): Promis
     }
   }
 
-  const capabilities = CAPABILITY_RULES.filter((rule) => rule.pattern.test(source)).map((rule) => rule.label);
+  const capabilities = CAPABILITY_RULES.filter((rule) => rule.pattern.test(source)).map((rule) =>
+    pick(rule.labelEn, rule.labelKo),
+  );
   const toolNameMatch = source.match(/\btoolName\s*:\s*(['"`])([^'"`]+)\1/);
   const toolName = toolNameMatch?.[2] ?? id.replace(/-/g, '_');
   if (RESERVED_TOOL_NAMES.has(toolName)) {
@@ -402,21 +442,38 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
       const previousSource = await readIfExists(targetPath);
 
       const highRisk = analysis.capabilities.some((label) =>
-        CAPABILITY_RULES.find((rule) => rule.label === label && rule.high),
+        CAPABILITY_RULES.find((rule) => (rule.labelEn === label || rule.labelKo === label) && rule.high),
       );
       const facts = findServerFacts(input.source);
       const summary = {
-        headline: `${previousSource !== null ? '카드 수정' : '새 카드 설치'} · ${input.id}`,
+        headline: `${previousSource !== null ? pick('Edit card', '카드 수정') : pick('Install card', '새 카드 설치')} · ${input.id}`,
         ...buildApprovalSummary(input.explanation, facts),
       };
       const risk: RiskSummary = {
         level: overridesBuiltin ? 'critical' : highRisk || summary.check.status === 'mismatch' ? 'high' : 'medium',
         reasons: [
-          ...(summary.check.status === 'mismatch' ? ['AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요'] : []),
-          ...(overridesBuiltin ? [`같은 id의 내장 컴포넌트(${input.id})를 덮어써요`] : []),
+          ...(summary.check.status === 'mismatch'
+            ? [
+                pick(
+                  'AI explanation differs from the actual code. Review carefully before approving.',
+                  'AI 설명과 실제 코드가 달라요. 승인하기 전에 꼭 확인해 주세요',
+                ),
+              ]
+            : []),
+          ...(overridesBuiltin
+            ? [
+                pick(
+                  `Overrides built-in component (${input.id})`,
+                  `같은 id의 내장 컴포넌트(${input.id})를 덮어써요`,
+                ),
+              ]
+            : []),
           ...facts.map((f) => f.plain),
           // 정적 검사는 숨긴 코드를 다 잡지 못한다: 위험이 없어 보여도 이 사실은 알린다
-          '승인하면 이 코드가 서버 권한으로 실행돼요',
+          pick(
+            'Approving runs this code with server privileges',
+            '승인하면 이 코드가 서버 권한으로 실행돼요',
+          ),
           ...analysis.warnings,
         ],
       };
@@ -425,26 +482,45 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
       const details: UiBlock[] = [
         {
           type: 'kv',
-          title: previousSource !== null ? '컴포넌트 수정' : '새 컴포넌트',
+          title: previousSource !== null ? pick('Edit component', '컴포넌트 수정') : pick('New component', '새 컴포넌트'),
           items: [
             { key: 'id', value: input.id },
-            { key: '도구 이름', value: analysis.toolName },
-            { key: '종류', value: analysis.mode === 'executor' ? 'executor (승인 후 실행)' : 'presenter (보여 주기)' },
-            { key: '저장 위치', value: targetPath },
-            { key: '줄 수', value: String(analysis.lineCount) },
+            { key: pick('Tool name', '도구 이름'), value: analysis.toolName },
+            {
+              key: pick('Mode', '종류'),
+              value:
+                analysis.mode === 'executor'
+                  ? pick('executor (runs after approval)', 'executor (승인 후 실행)')
+                  : pick('presenter (display only)', 'presenter (보여 주기)'),
+            },
+            { key: pick('Save path', '저장 위치'), value: targetPath },
+            { key: pick('Lines', '줄 수'), value: String(analysis.lineCount) },
           ],
         },
         ...(facts.length > 0
           ? [
               {
                 type: 'code' as const,
-                title: '서버가 찾은 줄',
-                content: facts.flatMap((f) => [f.plain, ...f.lines.map((l) => `  ${l.no}번째 줄  ${l.text}`)]).join('\n'),
+                title: pick('Matched lines', '서버가 찾은 줄'),
+                content: facts
+                  .flatMap((f) => [
+                    f.plain,
+                    ...f.lines.map((l) => pick(`  line ${l.no}  ${l.text}`, `  ${l.no}번째 줄  ${l.text}`)),
+                  ])
+                  .join('\n'),
               },
             ]
           : []),
-        ...(changeLines ? [{ type: 'code' as const, title: '바뀐 부분', language: 'diff', content: compactDiff(changeLines) }] : []),
-        { type: 'code', title: `전체 소스 (${analysis.lineCount}줄)`, language: 'ts', content: input.source, collapsed: true },
+        ...(changeLines
+          ? [{ type: 'code' as const, title: pick('Changed lines', '바뀐 부분'), language: 'diff', content: compactDiff(changeLines) }]
+          : []),
+        {
+          type: 'code',
+          title: pick(`Full source (${analysis.lineCount} lines)`, `전체 소스 (${analysis.lineCount}줄)`),
+          language: 'ts',
+          content: input.source,
+          collapsed: true,
+        },
       ];
 
       return {
@@ -460,20 +536,26 @@ export function createComponentStudio(deps: ComponentStudioDeps): AnyComponentDe
         },
         requiresApproval: true,
         reviewCard: {
-          commandPreview: `${previousSource !== null ? '수정' : '설치'} ${targetPath}\n켜기 ${input.id} → 도구 ${analysis.toolName}`,
+          commandPreview: `${previousSource !== null ? pick('Edit', '수정') : pick('Install', '설치')} ${targetPath}\n${pick('Enable', '켜기')} ${input.id} → ${pick('tool', '도구')} ${analysis.toolName}`,
           sideEffects: {
             value: [
-              `${targetPath} 저장`,
-              `${input.id} 켜기 (~/.mcp-app-components/config.json)`,
-              '도구 목록 갱신 (tools/list_changed)',
+              pick(`Save ${targetPath}`, `${targetPath} 저장`),
+              pick(`Enable ${input.id} (~/.mcp-app-components/config.json)`, `${input.id} 켜기 (~/.mcp-app-components/config.json)`),
+              pick('Refresh tool list (tools/list_changed)', '도구 목록 갱신 (tools/list_changed)'),
             ],
             provenance: 'derived',
           },
           rollback: {
             value:
               previousSource !== null
-                ? '이전 버전을 ~/.mcp-app-components/.backups 에 보관합니다'
-                : '대화에서 지워 달라고 하면 change_component로 지웁니다 (Settings에서도 가능)',
+                ? pick(
+                    'Previous version is backed up under ~/.mcp-app-components/.backups',
+                    '이전 버전을 ~/.mcp-app-components/.backups 에 보관합니다',
+                  )
+                : pick(
+                    'Ask to delete in chat via change_component (or remove from Settings)',
+                    '대화에서 지워 달라고 하면 change_component로 지웁니다 (Settings에서도 가능)',
+                  ),
             provenance: 'derived',
           },
           risk,

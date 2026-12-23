@@ -1,6 +1,7 @@
 import { startAgentUiRuntimeServer } from './cli.js';
 
 export * from './protocol.js';
+export * from './i18n.js';
 export * from './types.js';
 export * from './ui-document.js';
 export * from './action-plan-store.js';
