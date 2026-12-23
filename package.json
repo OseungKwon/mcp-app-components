@@ -54,6 +54,7 @@
     "remove:component": "node scripts/manage-components.mjs remove",
     "list:components": "node scripts/list-components.mjs",
     "release": "node scripts/release.mjs",
+    "setup:hooks": "git config core.hooksPath .githooks",
     "build:ui": "npm run build:ui --workspaces --if-present",
     "build:core": "npm run build --workspace=@agent-ui/core-runtime && npm run build --workspace=@agent-ui/tui-overlay",
     "build:components-server": "npm run build:server --workspaces --if-present",

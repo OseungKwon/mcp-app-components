@@ -1,0 +1,2 @@
+#!/usr/bin/env sh
+exec node scripts/validate-commit-msg.mjs --file "$1"
