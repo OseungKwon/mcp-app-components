@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+# Block direct pushes to main unless triggered by scripts/release.mjs (MCP_RELEASE_PUSH=1)
+if [ "${MCP_RELEASE_PUSH:-0}" = "1" ]; then
+  exit 0
+fi
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "" >&2
+    echo "[규칙 위반] main 브랜치로 직접 푸시할 수 없습니다." >&2
+    echo "  작업 브랜치에 푸시한 뒤 PR을 통해 머지하세요." >&2
+    echo "  (릴리즈 푸시는 npm run release -- <patch|minor|major> --push 를 사용하세요)" >&2
+    echo "" >&2
+    exit 1
+  fi
+done
+exit 0

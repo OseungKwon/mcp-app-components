@@ -34,6 +34,7 @@ function run(cmd, args, opts = {}) {
     cwd: rootDir,
     stdio: opts.capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
     encoding: 'utf8',
+    env: opts.env ? { ...process.env, ...opts.env } : process.env,
   });
 }
 
@@ -195,7 +196,7 @@ function main() {
   run('git', ['tag', '-a', tag, '-m', `Release ${tag}`]);
 
   if (shouldPush) {
-    run('git', ['push', 'origin', 'main', '--follow-tags']);
+    run('git', ['push', 'origin', 'main', '--follow-tags'], { env: { MCP_RELEASE_PUSH: '1' } });
     console.log(`완료: ${tag} 태그를 origin에 푸시했습니다. GitHub Actions가 자동 배포를 시작합니다.`);
   } else {
     console.log(`로컬 커밋·태그(${tag}) 완료. 배포를 시작하려면 아래 명령을 실행하세요:`);
