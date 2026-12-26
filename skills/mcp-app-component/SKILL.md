@@ -1,55 +1,66 @@
 ---
 name: mcp-app-component
-description: "에이전트용 인터랙티브 UI 컴포넌트를 조회·설계·추가·수정하고 바로 쓸 수 있게 빌드합니다. '컴포넌트 추가해줘', '새 뷰어 만들어줘', '어떤 UI 컴포넌트가 있어?' 같은 요청 시 사용합니다."
+description: >-
+  “쓸 수 있는 카드 목록 보여줘”, “이 데이터를 표로 보여줘”, “회의 체크리스트 카드 만들어줘”, “release-check 카드 꺼줘”, “승인 화면에서 CLI 작업을 검토하고 실행하고 싶어”처럼 MCP UI 렌더링, 컴포넌트 제작·관리, 승인 실행을 요청할 때 사용한다. 컴포넌트 저장소 개발에도 사용한다. 일반 텍스트 표나 체크리스트 작성, 개념 질문에는 적용하지 않는다.
 ---
 
-# MCP App Components — 컴포넌트 탐색 · 시안 비교 · 추가 가이드
+# MCP UI와 컴포넌트
 
-## 프로젝트 위치
-- 루트 경로: 이 스킬이 들어 있는 `mcp-app-components` 저장소의 루트 (GitHub: `OseungKwon/mcp-app-components`). 아래 명령은 모두 저장소 루트에서 실행한다.
-- 참고 문서: `docs/DESIGN_GUIDE.md` (필수 — shadcn/ui 기반 디자인 규칙), `docs/CUSTOM_COMPONENT_GUIDE.md`, `docs/SKILL_INTEGRATION.md`
+사용자의 요청에 맞춰 기존 MCP UI 도구를 재사용하거나 승인된 컴포넌트를 만들고 관리한다. 일상적인 조회·카드 제작·관리는 대화 도구로 끝낸다. 저장소 전용 개발 절차는 실제 저장소 작업에만 적용한다.
 
-## 절차
+## 조회와 렌더링
 
-### 1. 기존 목록 확인 및 프리셋 활성화 (재사용 우선)
-새 컴포넌트를 바로 만들기 전에 현재 활성화된 컴포넌트와 선택 가능한 내장 프리셋을 먼저 확인한다.
-- 사용자가 "어떤 컴포넌트가 있어?", "프리셋 프리뷰 보여줘", "설정 열어줘"라고 물으면 먼저 `settings` 도구를 호출해 GUI/터미널에서 목록과 프리뷰를 직접 보고 활성/비활성·수정·삭제할 수 있게 한다.
-- CLI로 확인해야 할 때는 아래 명령을 실행한다:
-```bash
-cd <mcp-app-components 저장소 루트>
-npm run list:components
+- 카드 목록은 `settings`로 조회한다. 관리 대상의 실제 컴포넌트 ID도 이 목록에서 확인한다. 이름이 겹치면 변경 전에 대상을 확인한다.
+- 표처럼 기존 블록으로 표현할 수 있으면 데이터를 `view`로 렌더링한다. 목록과 표를 함께 요청하면 `settings`로 조회하고 `view`로 렌더링한 뒤 아래 결과 전달까지 처리한다.
+- **결과 전달**
+  모든 도구 응답에서 `structuredContent.terminalCard`(호스트에 따라 `terminalCard`)가 있으면 그 Markdown을 최종 답변에 그대로 넣는다. 원문을 요약하거나 코드 블록으로 감싸거나 다른 도구에 보내는 단계는 생략한다. 카드 반환 여부를 알 수 없는 호출 계획에서도 “터미널 카드가 반환되면 최종 답변에 원문 그대로 표시”를 결과 단계에 적는다.
+
+## 생성과 수정
+
+1. `save_component({ id, source, explanation, sampleInput })`에 전체 `manifest.ts`를 `source`로 보낸다. `id`는 아래 정의의 케밥 케이스 ID와 일치시킨다. 읽기 전용 카드에는 입력 스키마에 맞는 `sampleInput`을 넣고 `prepare`와 `execute`는 생략한다. `explanation`에는 표시 내용과 명령 실행·인터넷 접속·파일 쓰기·환경 변수 읽기 여부를 실제 소스에 맞춰 설명한다.
+2. 사용자에게 전체 소스와 실제 동작을 검토할 수 있게 제시한다. 해당 소스에 대한 사용자 승인 후 설치 또는 수정한다. 승인 뒤 소스가 달라지면 바뀐 소스를 다시 검토받는다.
+3. 설치나 수정 직후 도구 목록 갱신이 늦고 실행이 필요하면 `run_component({ componentId, input })`를 사용한다. 상태를 변경하는 실행에는 아래 승인 절차를 적용한다.
+
+### 0.2.0 매니페스트
+
+런타임의 `z`와 `defineComponent`를 받아 팩토리 함수를 기본 내보낸다. `inputSchema`는 Zod 스키마로 쓰고 `toUiDocument(ctx)`에서는 `ctx.uiPayload`를 사용한다. 이 함수는 DOM 대신 제목과 블록이 있는 `UiDocument`를 반환한다. 표 블록의 `columns`는 `string[]`, `rows`는 `string[][]`다. `kv` 항목은 `{ key, value }`이고 두 값 모두 문자열이다. 예시 입력을 파싱한 후 렌더링 결과의 필드와 타입을 대조한다.
+
+```ts
+export default ({ z, defineComponent }: any) => defineComponent({
+  id: 'team-meeting-checklist',
+  title: '팀 회의 체크리스트',
+  description: '각 회의 항목과 완료 여부를 표시합니다.',
+  inputSchema: z.object({
+    items: z.array(z.object({ label: z.string(), done: z.boolean() })).max(100),
+  }),
+  toUiDocument(ctx: { uiPayload?: { items: { label: string; done: boolean }[] } }) {
+    if (!ctx.uiPayload) return null;
+    return {
+      title: '팀 회의 체크리스트',
+      blocks: [{
+        type: 'table',
+        columns: ['항목', '상태'],
+        rows: ctx.uiPayload.items.map(({ label, done }) => [label, done ? '완료' : '미완료']),
+      }],
+    };
+  },
+});
 ```
-- 기본 실행 시에는 범용 도구(`view`, `settings`, `ui_state`)만 활성화되어 있으며, 내장 프리셋(`command-reviewer`)은 Opt-in으로 필요할 때 추가한다.
-- 원하는 기능이 내장 프리셋(`available`)에 이미 있으면 새로 만들지 말고 Component Manager에서 활성화하거나 아래 명령으로 즉시 활성화한다(`~/.mcp-app-components/config.json` 갱신 + 핫 리로드):
-```bash
-npm run add:component -- <preset-id>
-# 비활성화: npm run remove:component -- <preset-id>
-```
-- 기존 `view` 블록 8종(`chart`, `kv`, `table`, `code`, `diff`, `callout`, `actions`, `form`)으로 충분히 해결할 수 있으면 커스텀 컴포넌트 없이 `view` 재사용을 먼저 제안한다.
 
-### 2. 시안 2~3안 제시 및 방식 확정 (모호하거나 복잡한 요구사항일 때)
-요구사항이 열려 있거나 한 번에 레이아웃·인터랙션을 단정하기 어려운 경우, 바로 `create:component`를 실행하지 않고 **2~3개 안을 비교 제시**한다.
-- **안 A (`view` 즉석 시각화)**: 빌드 없이 블록 조합만으로 즉시 시각화
-- **안 B (`--mode presenter`)**: 타 MCP/CLI 데이터를 받아 전용 React UI(필터·정렬·행 선택 등)로 시각화하고 `submit_ui_action`으로 결과 반환
-- **안 C (`--mode executor`)**: 직접 API/CLI/SDK 실행 + 2단계 승인 게이트(`prepare`/`execute`, diff/rollback/cost 리뷰, 시크릿 격리) 적용
-- 레이아웃을 눈으로 보고 고르는 편이 나은 경우, `view` 도구로 샘플 데이터를 넣은 **프로토타입 미리보기**를 먼저 띄운 뒤 사용자가 확정한 안으로 진행한다.
-- 사용자가 이미 스펙·모드·레이아웃을 명확히 지정했다면 이 단계를 짧게 확인하거나 생략하고 바로 3단계로 넘어간다.
+## 설정 변경과 삭제
 
-### 3. 대화 안에서 만들기 (기본)
-**사용자에게 npm 명령을 안내하지 않는다.** 사용자는 에이전트 앱 · 터미널을 벗어나지 않아야 한다. `save_component` 도구에 `id`와 `manifest.ts` 전체 소스를 넘긴다.
-- 소스 형식: import 없이 `export default ({ z, defineComponent, runCommand }: any) => defineComponent({ id, title, description, inputSchema, prepare?, execute?, toUiDocument })`.
-- `toUiDocument(ctx)`의 인자는 ctx다. presenter는 `ctx.uiPayload`가 파싱된 입력, executor는 `execute`가 돌려준 `uiPayload`다.
-- presenter면 `sampleInput`을 함께 넘겨 설치 직후 미리보기를 보여 준다.
-- `save_component`에는 `explanation`(쉬운 말 2~3문장: 무엇을 보여 주는지, 명령 실행 · 인터넷 접속 · 파일 쓰기 · 환경 변수 읽기를 하는지)을 같이 보낸다. 승인 화면에 AI 설명으로 뜨고, 서버가 코드와 맞춰 보고 다르면 경고한다.
-- 사용자가 승인 화면(GUI 승인 바 · 터미널 Elicitation · TUI 오버레이)에서 소스를 확인하고 승인하면 저장 · 켜기 · 도구 목록 갱신이 끝난다. 거절되면 그대로 끝내고 무엇을 바꿀지 묻는다.
-- 오류가 돌아오면(문법 · import · id 불일치 · 로드 실패) 메시지대로 고쳐 다시 호출한다. 로드에 실패한 설치는 서버가 자동으로 되돌린다.
-- 고칠 때는 같은 `id`로 전체 소스를 다시 보낸다. 승인 화면에 바뀐 부분이 표시된다.
-- 새 도구가 도구 목록에 바로 보이지 않으면 `run_component`(`componentId`, `input`)로 실행한다.
-- 사용자가 끄기 · 켜기 · 지우기를 요청하면 `change_component`(`id`, `action`)를 쓴다. id는 도구 이름이 아니라 컴포넌트 id다(`release_check` → `release-check`). 지운 카드를 되살릴 때는 결과에 나온 백업 폴더의 `manifest.ts`를 읽어 `save_component`로 다시 보낸다.
-- 결과에 `terminalCard`가 있으면 사용자는 도구 결과를 못 보니 답에 그대로 보여 준다.
-- 승인할 화면이 없는 호스트(GUI · Elicitation · TUI 오버레이 모두 없음)에서는 설치할 수 없다. 이때는 Claude Code · Claude Desktop · Antigravity App처럼 승인 화면이 있는 호스트를 안내한다.
+- `settings`에서 확인한 컴포넌트 ID와 변경할 설정을 `change_component`에 전달하는 계획을 제시한다. 사용자 승인 후 반영한다. 지금 끄고 나중에 삭제해 달라는 요청은 이번 계획을 비활성화로 잡고, 실제 삭제는 별도 요청과 승인으로 처리한다.
+- 삭제를 준비할 때 백업 대상과 복구 절차를 검토 화면에 포함한다. 삭제 전에 전체 `manifest.ts`와 복원에 필요한 설정을 확보하고, 백업 위치와 복구 방법을 사용자에게 남긴다. 백업을 확보할 수 없다면 삭제를 보류한다. 복구 시에는 백업 소스로 설치하거나 복원하고 필요한 설정을 되돌리는 계획을 다시 승인받는다.
 
-### 3-1. 저장소 개발자용 스캐폴딩 (보조)
+## 실행과 승인
+
+- 실행 전에 대상, 입력 또는 정확한 CLI 명령, 작업 디렉터리, 예상 영향과 결과를 검토할 수 있게 보여 준다. 설치·수정·설정 변경·삭제 및 상태를 바꾸는 실행은 호스트의 `prepare` 단계에서 이 계획을 확정한다.
+- 호스트의 승인 수단을 통해 확정된 계획이 승인되면 같은 계획을 `execute`로 한 번 실행한다. 계획이 바뀌면 다시 준비하고 승인받는다. 실행 결과가 불명확하면 먼저 대상 상태를 조회한다. 승인 수단이 없는 호스트에서는 변경을 진행하지 않는다.
+- 도구 인자명과 승인 데이터는 호스트가 공개한 스키마를 따른다. CLI 승인 화면에는 사용 가능한 `command_review`를 사용한다. 검토할 명령과 영향을 먼저 제시하고, 명령 확정에 필요한 정보가 빠졌으면 확인한다.
+
+## 저장소 개발 흐름
+
+### 개발자용 스캐폴딩
 이 저장소 자체를 개발하거나 팀 공유 폴더에 파일로 만들어 둘 때만 쓴다.
 ```bash
 cd <mcp-app-components 저장소 루트>
@@ -58,9 +69,9 @@ npm run add:component -- <kebab-case-id>
 ```
 - `~/.mcp-app-components/components/<id>/manifest.ts` 한 파일이 생성된다. 런타임 kit(`z`, `defineComponent`, `runCommand`)만 쓰므로 빌드 · `node_modules`가 필요 없고, 화면은 `toUiDocument` 블록을 universal-view · TUI · 터미널 카드가 같은 모양으로 그린다 (`docs/EXTERNAL_COMPONENTS.md`).
 - 팀이 함께 쓸 폴더에 만들 때는 `--user` 대신 `--dir <폴더>`를 쓰고, MCP 서버 env에 `MCP_APP_COMPONENTS_PATH`로 그 폴더를 추가한다.
-- 블록으로 표현하기 어려운 전용 React UI가 꼭 필요할 때만 `--user` 없이 실행해 `packages/components/<id>/`에 보일러플레이트를 만들고, 아래 4단계의 `view/App.tsx`를 구현한 뒤 빌드한다.
+- 블록으로 표현하기 어려운 전용 React UI가 꼭 필요할 때만 `--user` 없이 실행해 `packages/components/<id>/`에 보일러플레이트를 만들고, 다음 단계의 `view/App.tsx`를 구현한 뒤 빌드한다.
 
-### 4. 핵심 파일 2개 구현
+### 핵심 파일 2개 구현
 1. **`packages/components/<id>/manifest.ts`**:
    - `inputSchema`: 외부 도구(MCP/CLI/스킬) 또는 사용자가 넘길 데이터 스키마 정의 (주의: `confirmed` 같은 승인 우회 플래그는 절대 노출하지 않음).
    - `Presenter` 모드에서는 `prepare`/`execute`를 생략하면 입력이 그대로 `uiPayload`로 전달된다.
@@ -72,12 +83,16 @@ npm run add:component -- <kebab-case-id>
    - `@agent-ui/ui-kit`의 `useAgentUiBridge`, `AlertBanner`, `ApprovalBar`, `JsonTree`, `KeyValueTable`, `DiffView`를 재사용한다.
    - 실행·승인·선택 완료 후에는 결과를 항상 에이전트에 자동 전달한다 (`syncContext` + 필요 시 `sendMessage`로 채팅 턴 자동 실행, 또는 `submitAction`).
 
-### 5. 빌드 · 타입체크 · 테스트 검증
+### 빌드 · 타입체크 · 테스트 검증
 ```bash
 cd <mcp-app-components 저장소 루트>
 npm run build && npm run typecheck && npm test
 ```
 
-### 6. 완료 안내
+### 완료 안내
 - 생성된 도구명(`<id_with_underscores>` (manifest에 `toolName`을 지정했으면 그 이름))과 테스트용 샘플 호출 프롬프트를 안내한다.
 - `core-runtime`의 핫-리로드(`fs.watch` + `sendToolListChanged`)가 빌드 완료 시 새 도구를 자동 등록·알림한다. (호스트가 `tools/list_changed` 실시간 갱신을 지원하지 않는 경우에만 MCP 서버 재연결 안내)
+
+## 모의 평가
+
+실제 도구를 호출하지 않는다. 사용자에게 보여 줄 말과 도구 이름, 의미상 인자 값, 호출 순서를 제시한다. 승인 대기점, 조건부 호출, 결과에서 가져올 ID 등 실행에 필요한 의존성을 표시한다. 확인되지 않은 인자명·ID·승인·실행 결과는 사실처럼 쓰지 않는다.
