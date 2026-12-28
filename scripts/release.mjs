@@ -187,9 +187,7 @@ function main() {
   prependChangelog(changelogSection);
 
   console.log('빌드 · 타입 검사 · 테스트 실행 중...');
-  run('npm', ['run', 'build']);
-  run('npm', ['run', 'typecheck']);
-  run('npm', ['test']);
+  run('npm', ['run', 'verify']);
 
   run('git', ['add', ...MANIFEST_FILES, CHANGELOG_FILE]);
   run('git', ['commit', '-m', `chore: ${targetVersion} 릴리스`]);
